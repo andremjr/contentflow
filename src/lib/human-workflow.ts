@@ -52,6 +52,13 @@ export function getMethodConfigurationIssue(method?: ProcessMethod) {
     )) {
       const recordFields =
         structuredField.shape.kind === "record" ? structuredField.shape.fields : [];
+      if (
+        structuredField.shape.kind === "record" &&
+        structuredField.shape.open &&
+        !recordFields.length
+      ) {
+        continue;
+      }
       const recordKeys = recordFields.map((field) => field.key.trim()).filter(Boolean);
       if (!recordKeys.length || recordKeys.length !== recordFields.length) {
         return `Defina a chave de todos os campos da lista de registros “${structuredField.label}”.`;

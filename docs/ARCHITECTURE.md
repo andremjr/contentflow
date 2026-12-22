@@ -306,6 +306,7 @@ Exemplos universais:
 
 - **Escalar:** um Bloco `CRIAR` produz um único texto de título. A `BlockExecution` possui uma unidade escalar; a porta `title` materializa uma entrega `one` com um item de entrega textual. Nenhum conceito de fornecedor é necessário.
 - **Lista de cenas:** uma entrega anterior contém N registros de cena. O Bloco seguinte recebe N itens identificados pelo núcleo e materializa N unidades de trabalho relacionadas aos respectivos `sourceItemId`. Execução, retry ou distribuição podem ocorrer por unidade sem perder a ordem nem repetir as cenas já concluídas.
+- No retry de um item selecionado, o núcleo usa o conteúdo atual da entrada desse item e conserva os demais apenas quando suas entradas continuam iguais. Saídas adicionais em lista são substituídas na mesma posição do item; a entrega principal mantém a cardinalidade e a ordem completas.
 - **Coleções de mídia:** um Bloco usa portas separadas para `image/many`, `audio/many` e `video/many`. Cada porta materializa uma delivery com N itens; cada artifact importado fica ligado ao item correspondente. Reordenar ou regenerar um item não muda a identidade dos irmãos concluídos.
 
 A página do processo mantém um painel expansível de resultados concluídos. O `ValueShape` é a autoridade de validação e compatibilidade, enquanto `presentation` pode solicitar um renderer padronizado do núcleo. O mesmo shape governa formulário humano, resposta de plugin, delivery e viewer; renderer nunca define família, cardinalidade ou representação.
@@ -536,7 +537,6 @@ Uma falha de sondagem não comprova que a instância encerrou e não autoriza fe
 Plugins podem conservar uma aba própria após uma tarefa concluída, validando origem, contexto e prontidão na próxima invocação e iniciando a conversa exigida pelo Método. Uma aba pronta não concede reutilização do conteúdo de outro Projeto. Observers e sessões da Bridge são removidos ao terminar o job. Sinais de conclusão e sua confirmação pertencem ao plugin; o núcleo não reconhece seletores ou estados de chats.
 
 A interface pode receber notificações locais de revisão do estado persistido. A revisão SQLite continua canônica; a notificação transporta somente a revisão e leva à consulta do snapshot existente. Reconexão revalida o estado e a consulta periódica permanece como contingência.
-
 
 ### Catálogos independentes (1.3.3)
 

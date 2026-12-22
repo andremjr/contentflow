@@ -241,8 +241,15 @@ if (typeof window !== "undefined") {
   const refreshWhenVisible = () => {
     if (!document.hidden) refresh();
   };
+  let connectedPollTicks = 0;
   const interval = window.setInterval(() => {
-    if (!eventsConnected) refreshWhenVisible();
+    if (!eventsConnected) {
+      connectedPollTicks = 0;
+      refreshWhenVisible();
+    } else if (++connectedPollTicks >= 10) {
+      connectedPollTicks = 0;
+      refreshWhenVisible();
+    }
   }, 1_000);
   document.addEventListener("visibilitychange", refreshWhenVisible);
   if (import.meta.hot) {

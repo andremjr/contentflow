@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -113,6 +114,12 @@ test("rotating signed video URLs do not create a second media identity", () => {
   );
 });
 
+test("video capture consults the Flow event feed even before the tile is rendered", () => {
+  const source = readFileSync(new URL("./handler.mjs", import.meta.url), "utf8");
+  assert.match(source, /window\.FlowAuto\?\.media2\?\.chegadas/);
+  assert.match(source, /media\?\.kind === 'video'/);
+});
+
 test("video polling ignores renewed links of old results and waits for the new video", async () => {
   let polls = 0;
   const client = {
@@ -134,6 +141,41 @@ test("video polling ignores renewed links of old results and waits for the new v
   );
   assert.equal(polls, 2);
   assert.equal(result.media[0].video.mediaId, "new");
+});
+
+test("animation retry reconciles only videos created after its persisted baseline", () => {
+  const oldVideo = {
+    video: { fifeUrl: "https://flow-content.google/video/old-video?token=renewed" },
+  };
+  const newVideo = {
+    video: { fifeUrl: "https://flow-content.google/video/new-video?token=current" },
+  };
+  assert.deepEqual(
+    __test.freshVideosSinceBaseline(
+      [oldVideo, newVideo],
+      ["https://flow-content.google/video/old-video?token=original"],
+    ),
+    [newVideo],
+  );
+});
+
+test("animation reconciliation reopens the persisted Flow video result after a restart", async () => {
+  let expression = "";
+  const client = {
+    async send(method, params) {
+      assert.equal(method, "Runtime.evaluate");
+      expression = params.expression;
+      return {
+        result: {
+          value: ["https://flow-content.google/video/recovered-video?token=current"],
+        },
+      };
+    },
+  };
+  const media = await __test.projectVideosForReconciliation(client, "session");
+  assert.equal(media[0].video.mediaId, "recovered-video");
+  assert.match(expression, /flow-video-tile/);
+  assert.match(expression, /videos\|vídeos/);
 });
 
 test("ambiguous animation candidates block capture and replay instead of picking gallery order", () => {
@@ -200,6 +242,20 @@ test("provider identity survives a filename change and stays scoped to the expli
   }
 });
 
+test("a persisted provider identity remains attachable after its gallery tile is virtualized away", () => {
+  const persisted = { mediaId: id, name: "Luma reference" };
+  assert.deepEqual(__test.attachableNativeReference(null, persisted), persisted);
+  assert.deepEqual(
+    __test.attachableNativeReference({ mediaId: id, name: "Current Flow name" }, persisted),
+    { mediaId: id, name: "Current Flow name" },
+  );
+  assert.deepEqual(__test.attachableNativeReference(null, { mediaId: id }), { mediaId: id });
+  assert.equal(
+    __test.attachableNativeReference(null, { mediaId: "not-a-uuid", name: "Luma" }),
+    null,
+  );
+});
+
 test("all references are verified before any prompt, and a missing reference blocks every prompt", async () => {
   const events = [];
   const images = [{ id: "father" }, { id: "daughter" }];
@@ -228,6 +284,13 @@ test("all references are verified before any prompt, and a missing reference blo
     { code: "OUTPUT_VALIDATION_FAILED" },
   );
   assert.equal(prompts, 0);
+  const frameReferences = await prepareReferenceCatalog(
+    [{ id: "legacy-frame" }],
+    async () => ({ mediaId: id }),
+    "frame missing",
+    { requireName: false },
+  );
+  assert.deepEqual(frameReferences.get("legacy-frame"), { mediaId: id });
 });
 
 test("reference messages exist in Portuguese, English and Spanish", () => {
@@ -304,6 +367,21 @@ test("the plugin prepares both existing images and subsequently attaches the cor
     );
     assert.deepEqual(events, ["core-father", "core-daughter"]);
     assert.equal(count, 0);
+    events.length = 0;
+    const animationPrepared = await __test.prepareAllFlowReferences(
+      client,
+      "session",
+      {},
+      images,
+      { configuration: { accountProfile: context.accountProfile }, context: { locale: "en" } },
+      services,
+      context.projectUrl,
+      {},
+      () => {},
+      false,
+    );
+    assert.equal(animationPrepared.size, 2);
+    assert.deepEqual(events, [], "animation preflight must not attach an ingredient chip");
     await __test.attachReferenceImagesOneByOne(
       client,
       "session",
@@ -315,7 +393,7 @@ test("the plugin prepares both existing images and subsequently attaches the cor
       [prepared.get(images[1].id)],
       "en",
     );
-    assert.deepEqual(events, ["core-father", "core-daughter", "core-daughter"]);
+    assert.deepEqual(events, ["core-daughter"]);
     assert.equal(count, 1);
   } finally {
     await rm(directory, { recursive: true, force: true });

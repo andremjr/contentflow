@@ -36,6 +36,18 @@ Consequências obrigatórias:
 - quando uma escolha exigir decisão do criador, apresente poucas opções reais, seus impactos e aguarde a escolha antes de implementar essa parte;
 - nunca use o desconhecimento técnico do criador como permissão para decidir silenciosamente comportamento de negócio ou UX.
 
+## Percepção unificada do produto
+
+Embora o ContentFlow separe tecnicamente núcleo, Métodos e plugins, o usuário percebe a experiência como um único produto. Essa separação orienta diagnóstico e autoridade da correção, mas não reduz a responsabilidade do ContentFlow pela experiência completa.
+
+Consequências obrigatórias:
+
+- investigue problemas percebidos de ponta a ponta antes de atribuí-los a uma camada;
+- não use a independência de Métodos ou plugins para relativizar lentidão, falha, complexidade ou inconsistência sentida pelo usuário;
+- localize a causa na autoridade correta sem remover a camada estratégica dos Métodos nem deslocar particularidades de fornecedor para o núcleo;
+- ao comparar alternativas, avalie o resultado percebido da composição completa: configuração, execução, espera, intervenção, entrega e recuperação;
+- diferencie evidência de hipótese: tempo total do fluxo não comprova, sozinho, qual camada causou a demora.
+
 ## Ordem de autoridade
 
 Use esta ordem:

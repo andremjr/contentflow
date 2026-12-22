@@ -217,6 +217,7 @@ assert.deepEqual(
   ["flow_current", "landscape", "landscape_4_3", "portrait", "portrait_3_4", "square"],
 );
 assert.equal(cap.blockConfigSchema.properties.maxPrompts, undefined);
+assert.equal(cap.execution.maxConcurrency, 5);
 assert.deepEqual(cap.execution.itemOrchestration, {
   mode: "sequential",
   inputPort: "prompts",
@@ -225,7 +226,7 @@ assert.deepEqual(cap.execution.itemOrchestration, {
   preferredStrategy: "continuous_session",
   profileParallelism: {
     supported: true,
-    maxProfiles: 2,
+    maxProfiles: 5,
   },
   collectionAssociations: [
     {
@@ -1078,12 +1079,19 @@ assert.equal(textContextTarget.url, "https://flow.google.com/");
 // Testes de navegação do attachFlowPage: um projeto fixado não volta à home.
 const mockCdpTargets = [
   { targetId: "target-1", type: "page", url: "https://flow.google.com/project/old-project-999" },
+  { targetId: "target-blank", type: "page", url: "about:blank" },
+  { targetId: "target-old-flow", type: "page", url: "https://flow.google.com/" },
 ];
 const navigationHistory = [];
+const closedTargets = [];
 const mockAttachClient = {
   async send(method, params) {
     if (method === "Target.getTargets") return { targetInfos: mockCdpTargets };
     if (method === "Target.attachToTarget") return { sessionId: "session-1" };
+    if (method === "Target.closeTarget") {
+      closedTargets.push(params.targetId);
+      return { success: true };
+    }
     if (method === "Page.navigate") {
       navigationHistory.push(params.url);
       return {};
@@ -1111,6 +1119,33 @@ await __test.attachFlowPage(
 );
 assert.deepEqual(navigationHistory, ["https://flow.google.com/project/target-proj-123"]);
 
+// Caso 3: status automático preserva a aba/projeto do Flow que já está aberto.
+navigationHistory.length = 0;
+await __test.attachFlowPage(
+  mockAttachClient,
+  "https://flow.google.com/",
+  true,
+  undefined,
+  false,
+  true,
+);
+assert.deepEqual(navigationHistory, []);
+
+// Caso 4: execução rotineira mantém somente a aba selecionada do Flow no perfil dedicado.
+navigationHistory.length = 0;
+closedTargets.length = 0;
+await __test.attachFlowPage(
+  mockAttachClient,
+  "https://flow.google.com/project/old-project-999",
+  true,
+  undefined,
+  false,
+  true,
+  true,
+);
+assert.deepEqual(closedTargets, ["target-blank", "target-old-flow"]);
+assert.deepEqual(navigationHistory, []);
+
 const retryDirectory = await mkdtemp(join(tmpdir(), "contentflow-flow-retry-"));
 const retryServices = { getWorkspacePath: (relativePath) => join(retryDirectory, relativePath) };
 const failedRequest = {
@@ -1119,13 +1154,21 @@ const failedRequest = {
   attempt: 1,
   configuration: { accountProfile: "flow-e2e" },
 };
+const fallbackRequest = {
+  ...failedRequest,
+  configuration: { accountProfile: "contaflow2" },
+};
+assert.notEqual(
+  __test.visualBatchSessionPath(failedRequest, retryServices),
+  __test.visualBatchSessionPath(fallbackRequest, retryServices),
+);
 await __test.saveVisualBatchProjectUrl(
   failedRequest,
   retryServices,
   "https://flow.google.com/project/project-primary",
 );
 await __test.saveVisualBatchProjectUrl(
-  { ...failedRequest, configuration: { accountProfile: "contaflow2" } },
+  fallbackRequest,
   retryServices,
   "https://flow.google.com/project/project-fallback",
 );
@@ -1134,14 +1177,15 @@ assert.equal(
   "https://flow.google.com/project/project-primary",
 );
 assert.equal(
-  await __test.visualBatchProjectUrl(
-    { ...failedRequest, configuration: { accountProfile: "contaflow2" } },
-    retryServices,
-  ),
+  await __test.visualBatchProjectUrl(fallbackRequest, retryServices),
   "https://flow.google.com/project/project-fallback",
 );
 await __test.clearVisualBatchSession(failedRequest, retryServices);
 assert.equal(await __test.readVisualBatchSession(failedRequest, retryServices), undefined);
+assert.equal(
+  await __test.visualBatchProjectUrl(fallbackRequest, retryServices),
+  "https://flow.google.com/project/project-fallback",
+);
 await __test.saveCaptchaRetryNavigation(
   failedRequest,
   retryServices,
@@ -1194,6 +1238,7 @@ const checkpointRequest = {
   executionId: "execution-checkpoint",
   blockId: "flow-images",
   capabilityId: "generate-images-in-browser",
+  configuration: { accountProfile: "conta-a" },
 };
 assert.equal(__test.isFreshRetryRequest({ attempt: 1 }), false);
 assert.equal(__test.isFreshRetryRequest({ attempt: 2 }), true);
@@ -1456,8 +1501,9 @@ const automatic = __test.resolveGenerationPreferences({
   aspectRatio: "flow_current",
 });
 assert.equal(automatic.requestedModelKey, "flow_auto");
-assert.equal(automatic.modelKey, "nano_banana_pro");
-assert.equal(automatic.imageModelName, "GEM_PIX_2");
+assert.equal(automatic.modelKey, null);
+assert.equal(automatic.imageModelName, null);
+assert.equal(automatic.imageModelLabel, null);
 assert.equal(automatic.imageAspectRatio, null);
 assert.equal(automatic.fallbackOnModelLimit, true);
 assert.equal(
@@ -1702,6 +1748,38 @@ await assert.rejects(
 );
 assert.deepEqual(completedBeforeFailure, [0]);
 
+const incrementalResolvers = new Map();
+const incrementalPublications = [];
+const incrementalPlanPromise = __test.runGenerationPlan({
+  prompts: ["primeiro", "segundo", "terceiro"],
+  maxInFlight: 2,
+  retryAttempts: 0,
+  minDelayMs: 0,
+  submit(task) {
+    return {
+      completion: new Promise((resolve) => incrementalResolvers.set(task.index, resolve)),
+    };
+  },
+  async onItemCompleted({ task }) {
+    incrementalPublications.push(task.index);
+  },
+});
+while (incrementalResolvers.size < 2) await new Promise((resolve) => setTimeout(resolve, 0));
+incrementalResolvers.get(1)([{ file: "segundo", artifact: "segundo" }]);
+while (incrementalPublications.length < 1) await new Promise((resolve) => setTimeout(resolve, 0));
+assert.deepEqual(
+  incrementalPublications,
+  [1],
+  "cada resultado deve ser publicado assim que concluir, mesmo fora da ordem dos prompts",
+);
+while (!incrementalResolvers.has(2)) await new Promise((resolve) => setTimeout(resolve, 0));
+incrementalResolvers.get(0)([{ file: "primeiro", artifact: "primeiro" }]);
+while (incrementalPublications.length < 2) await new Promise((resolve) => setTimeout(resolve, 0));
+assert.deepEqual(incrementalPublications, [1, 0]);
+incrementalResolvers.get(2)([{ file: "terceiro", artifact: "terceiro" }]);
+await incrementalPlanPromise;
+assert.deepEqual(incrementalPublications, [1, 0, 2]);
+
 let rateLimitedSubmissions = 0;
 const retryWaits = [];
 const rateLimitedPlan = await __test.runGenerationPlan({
@@ -1924,12 +2002,12 @@ assert.equal(__test.RE_SOBRECARGA.test("Geração iniciada com sucesso."), false
 let agentClickCount = 0;
 const agentClient = {
   async send(method, params) {
-    if (params?.expression?.includes("button[aria-pressed]")) {
-      if (params.expression.includes(".click()")) {
+    if (params?.expression?.includes("button.agent-mode-chip")) {
+      if (params.expression.includes("return { active: true")) {
         agentClickCount += 1;
-        return { result: { value: true } };
+        return { result: { value: { active: true, clicked: true } } };
       }
-      return { result: { value: true } };
+      return { result: { value: false } };
     }
     return {};
   },
@@ -2077,7 +2155,12 @@ assert.match(
 );
 assert.match(source, /open-reference-menu:[\s\S]*?preferDomActivation: true/);
 assert.match(source, /selectors: \["flow-add-menu button"\]/);
-assert.match(source, /const launchMinimized = startMinimized && referencePaths\.length === 0/);
+assert.match(
+  source,
+  /const coreManagedInBackground = settings\.__contentFlowBrowserSession\?\.visibility === "background"/,
+);
+assert.match(source, /const launchMinimized = coreManagedInBackground \|\| startMinimized/);
+assert.match(source, /if \(!coreManagedInBackground && !launchMinimized\)/);
 assert.match(source, /keepBrowserOpen: productionMode !== "images_only"/);
 assert.match(source, /position < selectedIndexes\.length - 1/);
 assert.match(source, /function requireCoreBrowserSession\(coreSession\)/);
@@ -2086,6 +2169,30 @@ assert.doesNotMatch(source, /existing\.webSocketDebuggerUrl/);
 assert.match(source, /async function clickGenerateAndConfirm/);
 assert.match(source, /"pressEnter"/);
 assert.match(source, /adapter\?\.configureGeneration/);
+assert.match(source, /aspectRatio:\s*\$\{JSON\.stringify\(ratioLabel \|\| null\)\}/);
+assert.match(source, /textIncludes:\s*\["Salvar", "Save", "Guardar"\]/);
+assert.match(source, /hasSaveAction/);
+assert.match(source, /\^\(\?:salvar\|save\|guardar\)\$/i);
+assert.match(source, /button\.settings-save-button/);
+assert.match(source, /image-settings:close-after-engine/);
+assert.match(source, /button\.mat-button-toggle-button/);
+assert.match(source, /hasComposerSettingsTrigger/);
+assert.match(source, /controle de proporção; mantendo o padrão do perfil/);
+assert.match(source, /stopVisible/);
+assert.match(source, /COMMAND_OUTCOME_UNKNOWN/);
+assert.match(source, /throw uncertainSubmission\(\)/);
+assert.match(source, /ensureUnitaryImageDefault/);
+assert.match(source, /image-settings:save-unitary-default/);
+assert.match(source, /Quantidade padrão do perfil confirmada em x1/);
+assert.match(source, /const canonicalFirst = await evaluate/);
+assert.match(source, /partialFailure\.externalEffectUncertain = true/);
+assert.match(source, /agentComposer/);
+assert.match(source, /bridge-agent-enter/);
+assert.match(source, /responseCount/);
+assert.match(source, /button\.agent-mode-chip/);
+assert.match(source, /article_spark/);
+assert.match(source, /compositor clássico de Imagem/);
+assert.doesNotMatch(source, /target === compact/);
 assert.match(source, /Modo de vídeo confirmado/);
 assert.match(source, /Flow manteve o prompt pronto para envio/);
 assert.match(source, /window\.FlowAuto\?\.media2\?\._bilhetes\?\.delete/);
@@ -2266,6 +2373,16 @@ assert.ok(source.includes("Quantidade por prompt confirmada"));
 assert.ok(source.includes("produce-visual-assets-in-browser"));
 assert.ok(source.includes("Produção visual:"));
 assert.match(source, /const maxConcurrentGenerations = requestedConcurrentGenerations/);
+assert.match(
+  source,
+  /if \(modelName \|\| forceImageMode\)/,
+  "modo automático deve confirmar Imagem sem forçar um modelo explícito",
+);
+assert.match(source, /const PROFILE_STATUS_WAIT_MS = 30_000/);
+assert.match(
+  source,
+  /const extensionWaitMs = interactive \? PROFILE_SETUP_WAIT_MS : PROFILE_STATUS_WAIT_MS/,
+);
 assert.match(source, /const submissionPublished = reservation.submitted.then/);
 assert.match(
   source,

@@ -1863,12 +1863,7 @@
   },
   "minCoreVersion": "1.3.3",
   "entrypoint": "handler.mjs",
-  "permissions": [
-    "network",
-    "filesystem:read",
-    "filesystem:write",
-    "process"
-  ],
+  "permissions": ["network", "filesystem:read", "filesystem:write", "process"],
   "networkHosts": [
     "flow.google.com",
     "labs.google",
@@ -1973,12 +1968,8 @@
       "promptPreview": {
         "template": "{{INPUT:prompts}}"
       },
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "assets"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["assets"],
       "inputPorts": [
         {
           "key": "prompts",
@@ -2030,9 +2021,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2076,9 +2065,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2096,9 +2083,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2116,9 +2101,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "video/mp4"
-              ]
+              "mimeTypes": ["video/mp4"]
             }
           }
         },
@@ -2140,20 +2123,14 @@
         "supportsCancellation": true,
         "maxConcurrency": 1
       },
-      "sideEffects": [
-        "external_write",
-        "local_artifact",
-        "subprocess"
-      ],
+      "sideEffects": ["external_write", "local_artifact", "subprocess"],
       "cost": {
         "model": "unknown",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Google Labs / Flow"
-        ]
+        "providers": ["Google Labs / Flow"]
       },
       "blockConfigSchema": {
         "type": "object",
@@ -2207,9 +2184,7 @@
             "default": "",
             "visibleWhen": {
               "property": "projectMode",
-              "values": [
-                "existing"
-              ]
+              "values": ["existing"]
             },
             "ui": {
               "section": "primary"
@@ -2270,11 +2245,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2287,11 +2258,7 @@
             "maxLength": 120,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "advanced"
@@ -2303,11 +2270,7 @@
             "default": true,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2347,11 +2310,7 @@
             "default": 1,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2383,11 +2342,7 @@
             "default": 3,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2423,11 +2378,7 @@
             "default": false,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2442,9 +2393,7 @@
             "maxLength": 12000,
             "visibleWhen": {
               "property": "enableCharacterConsistency",
-              "values": [
-                true
-              ]
+              "values": [true]
             },
             "ui": {
               "section": "primary"
@@ -2458,11 +2407,7 @@
             "default": 10,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2477,9 +2422,7 @@
             "default": 1,
             "visibleWhen": {
               "property": "enableCharacterConsistency",
-              "values": [
-                true
-              ]
+              "values": [true]
             },
             "ui": {
               "section": "primary"
@@ -2491,9 +2434,7 @@
             "default": true,
             "visibleWhen": {
               "property": "enableCharacterConsistency",
-              "values": [
-                true
-              ]
+              "values": [true]
             },
             "ui": {
               "section": "primary"
@@ -2531,11 +2472,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "text_to_video",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["text_to_video", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2548,11 +2485,7 @@
             "maxLength": 120,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "text_to_video",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["text_to_video", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "advanced"
@@ -2574,10 +2507,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2607,11 +2537,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "text_to_video",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["text_to_video", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2637,11 +2563,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "text_to_video",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["text_to_video", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2656,9 +2578,7 @@
             "default": 3,
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_then_selected_videos"
-              ]
+              "values": ["images_then_selected_videos"]
             },
             "ui": {
               "section": "primary"
@@ -2688,9 +2608,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_then_selected_videos"
-              ]
+              "values": ["images_then_selected_videos"]
             },
             "ui": {
               "section": "primary"
@@ -2705,9 +2623,7 @@
             "description": "Usado no critério manual. Informe posições 1-baseadas: 1, 7, 10-14.",
             "visibleWhen": {
               "property": "animationSelection",
-              "values": [
-                "manual_indexes"
-              ]
+              "values": ["manual_indexes"]
             },
             "ui": {
               "section": "primary"
@@ -2733,11 +2649,7 @@
             ],
             "visibleWhen": {
               "property": "productionMode",
-              "values": [
-                "images_only",
-                "images_then_selected_videos",
-                "images_to_video_all"
-              ]
+              "values": ["images_only", "images_then_selected_videos", "images_to_video_all"]
             },
             "ui": {
               "section": "primary"
@@ -2803,13 +2715,8 @@
       "promptPreview": {
         "template": "{{INPUT:prompts}}"
       },
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "thumbnail",
-        "assets"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["thumbnail", "assets"],
       "itemActions": [
         {
           "action": "regenerate"
@@ -2863,9 +2770,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2907,9 +2812,7 @@
             "cardinality": "one",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2941,9 +2844,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2961,9 +2862,7 @@
             "cardinality": "one",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -2984,19 +2883,16 @@
         "mode": "immediate",
         "defaultTimeoutMs": 86400000,
         "supportsCancellation": true,
-        "maxConcurrency": 2,
+        "maxConcurrency": 5,
         "itemOrchestration": {
           "mode": "sequential",
           "inputPort": "prompts",
           "outputPort": "images",
-          "strategies": [
-            "continuous_session",
-            "per_item"
-          ],
+          "strategies": ["continuous_session", "per_item"],
           "preferredStrategy": "continuous_session",
           "profileParallelism": {
             "supported": true,
-            "maxProfiles": 2
+            "maxProfiles": 5
           },
           "collectionAssociations": [
             {
@@ -3007,20 +2903,14 @@
           ]
         }
       },
-      "sideEffects": [
-        "external_write",
-        "local_artifact",
-        "subprocess"
-      ],
+      "sideEffects": ["external_write", "local_artifact", "subprocess"],
       "cost": {
         "model": "unknown",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Google Labs / Flow"
-        ]
+        "providers": ["Google Labs / Flow"]
       },
       "blockConfigSchema": {
         "type": "object",
@@ -3077,9 +2967,7 @@
             "description": "URL de um projeto em https://flow.google.com/project/... Usado quando o modo for 'Usar projeto específico' ou para fixar um projeto manual.",
             "visibleWhen": {
               "property": "projectMode",
-              "values": [
-                "existing"
-              ]
+              "values": ["existing"]
             },
             "ui": {
               "section": "primary"
@@ -3322,9 +3210,7 @@
             },
             "visibleWhen": {
               "property": "promptFormat",
-              "values": [
-                "json"
-              ]
+              "values": ["json"]
             }
           }
         }
@@ -3348,9 +3234,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "images"
-        ]
+        "required": ["images"]
       }
     },
     {
@@ -3361,13 +3245,8 @@
       "promptPreview": {
         "template": "{{BLOCK_INSTRUCTIONS}}\n\n{{INPUT:prompts}}"
       },
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["assets", "editing"],
       "itemActions": [
         {
           "action": "regenerate"
@@ -3397,9 +3276,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -3443,9 +3320,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "video/mp4"
-              ]
+              "mimeTypes": ["video/mp4"]
             }
           }
         },
@@ -3471,26 +3346,18 @@
           "mode": "sequential",
           "inputPort": "images",
           "outputPort": "video",
-          "strategies": [
-            "per_item"
-          ],
+          "strategies": ["per_item"],
           "preferredStrategy": "per_item"
         }
       },
-      "sideEffects": [
-        "external_write",
-        "local_artifact",
-        "subprocess"
-      ],
+      "sideEffects": ["external_write", "local_artifact", "subprocess"],
       "cost": {
         "model": "unknown",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Google Labs / Flow"
-        ]
+        "providers": ["Google Labs / Flow"]
       },
       "blockConfigSchema": {
         "type": "object",
@@ -3545,9 +3412,7 @@
             "description": "URL de um projeto em https://flow.google.com/project/... Usado quando o modo for 'Usar projeto específico' ou para fixar um projeto manual.",
             "visibleWhen": {
               "property": "projectMode",
-              "values": [
-                "existing"
-              ]
+              "values": ["existing"]
             },
             "ui": {
               "section": "primary"
@@ -3726,9 +3591,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "video"
-        ]
+        "required": ["video"]
       },
       "instructionUsage": "optional"
     },
@@ -3740,13 +3603,8 @@
       "promptPreview": {
         "template": "{{INPUT:prompts}}"
       },
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["assets", "editing"],
       "itemActions": [
         {
           "action": "regenerate"
@@ -3788,9 +3646,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -3822,9 +3678,7 @@
             "cardinality": "many",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "video/mp4"
-              ]
+              "mimeTypes": ["video/mp4"]
             }
           }
         },
@@ -3850,27 +3704,18 @@
           "mode": "sequential",
           "inputPort": "prompts",
           "outputPort": "video",
-          "strategies": [
-            "continuous_session",
-            "per_item"
-          ],
+          "strategies": ["continuous_session", "per_item"],
           "preferredStrategy": "continuous_session"
         }
       },
-      "sideEffects": [
-        "external_write",
-        "local_artifact",
-        "subprocess"
-      ],
+      "sideEffects": ["external_write", "local_artifact", "subprocess"],
       "cost": {
         "model": "unknown",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Google Labs / Flow"
-        ]
+        "providers": ["Google Labs / Flow"]
       },
       "blockConfigSchema": {
         "type": "object",
@@ -3925,9 +3770,7 @@
             "description": "URL de um projeto em https://flow.google.com/project/... Usado quando o modo for 'Usar projeto específico' ou para fixar um projeto manual.",
             "visibleWhen": {
               "property": "projectMode",
-              "values": [
-                "existing"
-              ]
+              "values": ["existing"]
             },
             "ui": {
               "section": "primary"
@@ -4114,9 +3957,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "video"
-        ]
+        "required": ["video"]
       }
     }
   ],

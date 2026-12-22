@@ -4,6 +4,7 @@ import type { BlockExecutionItem } from "../src/lib/domain";
 import type { PluginCapability, PluginExecutionRequest } from "../src/lib/plugin-contract";
 import { createPersistentPluginJob, type PersistentPluginJob } from "./plugin-job-store";
 import {
+  accumulateAuxiliaryManyOutputs,
   appendOrchestratedOutput,
   blockExecutionItemsForJob,
   canFinalizeFromDurableOrchestratedItems,
@@ -18,9 +19,73 @@ import {
   orchestratedPartialValues,
   resumedItemOrchestration,
   resumedItemOrchestrationFromItems,
+  replaceSelectedAuxiliaryManyOutputs,
+  selectedItemOrchestration,
   selectedItemOrchestrationFromItems,
   startCurrentOrchestratedItem,
 } from "./plugin-item-orchestration";
+
+test("preserva um plano normalizado por cena enquanto o Core consolida os quadros", () => {
+  const contracts = [
+    {
+      key: "storyboard_frames",
+      portKey: "storyboard_frames",
+      label: "Quadros",
+      required: true,
+      shape: { kind: "content", family: "image", cardinality: "many", representation: "artifact" },
+    },
+    {
+      key: "normalized_scenes",
+      portKey: "normalized_scenes",
+      label: "Planos",
+      required: true,
+      shape: { kind: "content", family: "text", cardinality: "many", representation: "inline" },
+    },
+  ] as PluginExecutionRequest["outputContract"];
+  const first = accumulateAuxiliaryManyOutputs(
+    {},
+    { storyboard_frames: ["frame-1"], normalized_scenes: ["scene-1"] },
+    contracts,
+    "storyboard_frames",
+  );
+  const second = accumulateAuxiliaryManyOutputs(
+    first,
+    { storyboard_frames: ["frame-2"], normalized_scenes: ["scene-2"] },
+    contracts,
+    "storyboard_frames",
+  );
+  assert.deepEqual(second.normalized_scenes, ["scene-1", "scene-2"]);
+  assert.deepEqual(second.storyboard_frames, ["frame-2"]);
+});
+
+test("retry selecionado substitui o plano auxiliar na mesma posição", () => {
+  const contracts = [
+    {
+      key: "frames",
+      portKey: "frames",
+      label: "Quadros",
+      required: true,
+      shape: { kind: "content", family: "image", cardinality: "many", representation: "artifact" },
+    },
+    {
+      key: "scenes",
+      portKey: "scenes",
+      label: "Planos",
+      required: true,
+      shape: { kind: "content", family: "text", cardinality: "many", representation: "inline" },
+    },
+  ] as PluginExecutionRequest["outputContract"];
+  const result = replaceSelectedAuxiliaryManyOutputs(
+    { scenes: ["scene-1", "scene-2", "scene-3"] },
+    { scenes: ["scene-2-revised"] },
+    contracts,
+    1,
+    3,
+    "frames",
+  );
+  assert.deepEqual(result.scenes, ["scene-1", "scene-2-revised", "scene-3"]);
+  assert.equal(result.frames, undefined);
+});
 
 const request = {
   executionId: "execution",
@@ -429,6 +494,52 @@ test("reconstrói itens de uma execução legada e permite regenerar somente um 
   );
   assert.equal(selected?.workItems?.[1].attempt, 2);
   assert.deepEqual(selected?.accumulatedItems, ["image-a", "image-c"]);
+});
+
+test("retry selecionado usa a entrada editada e preserva somente os demais itens intactos", () => {
+  const priorPlan: NonNullable<PersistentPluginJob["itemOrchestration"]> =
+    declaredItemOrchestration(capability, request)!;
+  priorPlan.workItems = priorPlan.workItems!.map((item, index) => ({
+    ...item,
+    status: "completed",
+    output: `image-${index}`,
+  }));
+  const prior = createPersistentPluginJob({
+    pluginId: "test.browser",
+    pluginVersion: "1.0.0",
+    request,
+    timeoutMs: 60_000,
+    itemOrchestration: priorPlan,
+  });
+  const inputDeliveries = [
+    { inputId: "prompts", portKey: "prompts", deliveryId: "delivery", itemIds: ["1", "2", "3"] },
+  ];
+  prior.request.inputDeliveries = inputDeliveries;
+  const edited = {
+    ...request,
+    attempt: 2,
+    inputs: { prompts: ["one", "two revised", "three"] },
+    inputDeliveries,
+  };
+  const selectedId = priorPlan.workItems![1].id;
+  const selected = selectedItemOrchestration(capability, edited, prior, selectedId);
+  assert.equal(selected?.workItems?.[1].input, "two revised");
+  assert.deepEqual(
+    selected?.workItems?.map((item) => item.status),
+    ["completed", "pending", "completed"],
+  );
+  assert.equal(
+    selectedItemOrchestration(
+      capability,
+      {
+        ...edited,
+        inputs: { prompts: ["one changed too", "two revised", "three"] },
+      },
+      prior,
+      selectedId,
+    ),
+    undefined,
+  );
 });
 
 test("retoma itens pendentes usando somente o estado persistido da execução", () => {

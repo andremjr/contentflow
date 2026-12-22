@@ -123,6 +123,41 @@ test("10.2 serializa pending -> leased e impede duas lanes de receberem a mesma 
   }
 });
 
+test("10.2 concede várias unidades concorrentes para o mesmo perfil até o limite solicitado", () => {
+  const { database, store } = fixture();
+  try {
+    const lane = job().profileLanePool!.lanes[0];
+    const claimed = claimNextProfileLaneItem({
+      store,
+      jobId: "job-102",
+      laneId: lane.laneId,
+      invocationId: "concurrent-profile-session",
+      limit: 2,
+      expiresAt: new Date(60_000).toISOString(),
+      now: new Date(1_000).toISOString(),
+    })!;
+    assert.deepEqual(
+      claimed.value.map((item) => item.itemId),
+      lane.itemIds,
+    );
+    assert.equal(claimed.value.length, 2);
+    assert.deepEqual(
+      claimNextProfileLaneItem({
+        store,
+        jobId: "job-102",
+        laneId: lane.laneId,
+        invocationId: "concurrent-profile-session",
+        limit: 2,
+        expiresAt: new Date(60_000).toISOString(),
+        now: new Date(1_000).toISOString(),
+      })!.value,
+      [],
+    );
+  } finally {
+    database.close();
+  }
+});
+
 test("10.2 uma lane só avança depois do commit terminal do item anterior", () => {
   const { database, store } = fixture();
   try {

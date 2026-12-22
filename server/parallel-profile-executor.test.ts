@@ -200,11 +200,84 @@ function dependencies(
       profile: { alias: aliases[Number(profileId.slice(1)) - 1]! },
       profileDirectory: `C:\\profiles\\${profileId}`,
     }),
-    executePlugin,
+    executePlugin: async (...args: Parameters<typeof executePlugin>) =>
+      args[1].invocation.mode === "configure"
+        ? ({ status: "success", values: { ready: true } } satisfies PluginExecutionResponse)
+        : executePlugin(...args),
     leaseTtlMs: 30_000,
     leaseHeartbeatMs: 10_000,
   };
 }
+
+test("preflight valida todos os perfis com dois workers antes de conceder qualquer unidade", async () => {
+  const { database, store, leases, initial } = fixture(12);
+  let workInvocationCount = 0;
+  let activePreflights = 0;
+  let maximumActivePreflights = 0;
+  const preflightOrder: string[] = [];
+  try {
+    const deps: Parameters<typeof executeParallelProfileLanes>[0]["dependencies"] = dependencies(
+      store,
+      leases,
+      async () => {
+        workInvocationCount += 1;
+        return { status: "success", values: {} } satisfies PluginExecutionResponse;
+      },
+    );
+    deps.executePlugin = async (_plugin, request): Promise<PluginExecutionResponse> => {
+      if (request.invocation.mode === "configure") {
+        const alias = String(request.configuration.profile);
+        preflightOrder.push(alias);
+        activePreflights += 1;
+        maximumActivePreflights = Math.max(maximumActivePreflights, activePreflights);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        activePreflights -= 1;
+        return alias === "C"
+          ? ({
+              status: "error",
+              code: "BRIDGE_INCOMPATIBLE",
+              message: "Bridge antiga.",
+              retryable: false,
+            } satisfies PluginExecutionResponse)
+          : ({
+              status: "success",
+              values: { ready: true },
+            } satisfies PluginExecutionResponse);
+      }
+      workInvocationCount += 1;
+      return { status: "success", values: {} } satisfies PluginExecutionResponse;
+    };
+
+    const result = await executeParallelProfileLanes({
+      plugin: plugin(),
+      capability: capability(),
+      job: initial,
+      timeoutMs: 60_000,
+      secrets: {},
+      dependencies: deps,
+    });
+
+    assert.equal(result.response.status, "error");
+    if (result.response.status === "error") {
+      assert.equal(result.response.code, "BRIDGE_INCOMPATIBLE");
+      assert.match(result.response.message, /^C:/);
+      assert.deepEqual(result.response.recovery, {
+        externalEffect: "none",
+        stage: "before_effect",
+      });
+    }
+    assert.equal(workInvocationCount, 0);
+    assert.equal(maximumActivePreflights, 2);
+    assert.deepEqual(preflightOrder, aliases);
+    assert.ok(
+      store
+        .get(initial.id)!
+        .itemOrchestration!.workItems!.every((item) => item.status === "pending"),
+    );
+  } finally {
+    database.close();
+  }
+});
 
 test("executor integrado distribui 200 itens A,B,C,D e consolida na ordem original", async () => {
   const { database, store, leases, initial } = fixture();
@@ -266,6 +339,113 @@ test("executor integrado distribui 200 itens A,B,C,D e consolida na ordem origin
       .prepare("SELECT COUNT(*) AS count FROM browser_profile_leases")
       .get() as { count: number };
     assert.equal(leaseCountRow.count, 0);
+  } finally {
+    database.close();
+  }
+});
+
+test("execucao mantem todos os perfis simultaneamente ativos enquanto o provedor trabalha", async () => {
+  const { database, store, leases, initial } = fixture(8);
+  const activeProfiles = new Set<string>();
+  let maximumActiveProfiles = 0;
+  let releaseAll!: () => void;
+  const allProfilesActive = new Promise<void>((resolve) => {
+    releaseAll = resolve;
+  });
+  try {
+    const result = await executeParallelProfileLanes({
+      plugin: plugin(),
+      capability: capability(),
+      job: initial,
+      timeoutMs: 60_000,
+      secrets: {},
+      dependencies: dependencies(
+        store,
+        leases,
+        async (_plugin, request, _timeout, _secrets, options) => {
+          const alias = String(request.configuration.profile);
+          activeProfiles.add(alias);
+          maximumActiveProfiles = Math.max(maximumActiveProfiles, activeProfiles.size);
+          if (activeProfiles.size === aliases.length) releaseAll();
+
+          // Nenhuma lane pode concluir antes de todas terem sido iniciadas. Se o
+          // executor voltar a processar um perfil por vez, este teste expira.
+          await allProfilesActive;
+          try {
+            while (true) {
+              const claimed = (await options?.onClaimItems?.(1))?.[0];
+              if (!claimed) break;
+              await options?.onPublishItemUpdate?.(
+                {
+                  itemId: claimed.itemId,
+                  expectedRevision: claimed.revision,
+                  state: "completed",
+                  outputPort: "images",
+                  value: `out-${claimed.order + 1}`,
+                },
+                [],
+              );
+            }
+            return { status: "success", values: {} } satisfies PluginExecutionResponse;
+          } finally {
+            activeProfiles.delete(alias);
+          }
+        },
+      ),
+    });
+
+    assert.equal(result.response.status, "success");
+    assert.equal(maximumActiveProfiles, aliases.length);
+  } finally {
+    database.close();
+  }
+});
+
+test("executor multiperfil notifica cada commit somente depois da persistência autoritativa", async () => {
+  const { database, store, leases, initial } = fixture(8);
+  const projected = new Set<string>();
+  try {
+    const deps: Parameters<typeof executeParallelProfileLanes>[0]["dependencies"] = dependencies(
+      store,
+      leases,
+      async (_plugin, _request, _timeout, _secrets, options) => {
+        while (true) {
+          const claimed = (await options?.onClaimItems?.(1))?.[0];
+          if (!claimed) break;
+          await options?.onPublishItemUpdate?.(
+            {
+              itemId: claimed.itemId,
+              expectedRevision: claimed.revision,
+              state: "completed",
+              outputPort: "images",
+              value: `out-${claimed.order + 1}`,
+            },
+            [],
+          );
+        }
+        return { status: "success", values: {} } satisfies PluginExecutionResponse;
+      },
+    );
+    deps.onItemCommitted = ({ jobId, update }) => {
+      const persisted = store.get(jobId)!;
+      const item = persisted.itemOrchestration!.workItems!.find(
+        (candidate) => candidate.id === update.itemId,
+      );
+      assert.equal(item?.status, "completed");
+      projected.add(update.itemId);
+    };
+
+    const result = await executeParallelProfileLanes({
+      plugin: plugin(),
+      capability: capability(),
+      job: initial,
+      timeoutMs: 60_000,
+      secrets: {},
+      dependencies: deps,
+    });
+
+    assert.equal(result.response.status, "success");
+    assert.equal(projected.size, 8);
   } finally {
     database.close();
   }

@@ -1254,9 +1254,9 @@ async function focusTargetAtPoint(tabId, target) {
     const matches = await sendCdp(tabId, "DOM.querySelectorAll", {
       nodeId: rootNodeId,
       selector:
-        '[contenteditable="true"], [contenteditable="plaintext-only"], textarea, input[type="text"], input:not([type]), [role="textbox"]',
+        '[contenteditable="true"], [contenteditable="plaintext-only"], textarea:not([disabled]), input[type="text"]:not([disabled]), input:not([type]):not([disabled]), [role="textbox"][tabindex]:not([aria-disabled="true"])',
     });
-    let best = null;
+    const candidates = [];
     for (const nodeId of matches?.nodeIds || []) {
       try {
         const box = await sendCdp(tabId, "DOM.getBoxModel", { nodeId });
@@ -1270,14 +1270,19 @@ async function focusTargetAtPoint(tabId, target) {
         const bottom = Math.max(...ys);
         if (target.x < left || target.x > right || target.y < top || target.y > bottom) continue;
         const area = Math.max(1, right - left) * Math.max(1, bottom - top);
-        if (!best || area < best.area) best = { nodeId, area };
+        candidates.push({ nodeId, area });
       } catch {
         // Nós ocultos ou removidos podem desaparecer entre a localização e o foco.
       }
     }
-    if (best) {
-      await sendCdp(tabId, "DOM.focus", { nodeId: best.nodeId });
-      return;
+    candidates.sort((left, right) => left.area - right.area);
+    for (const candidate of candidates) {
+      try {
+        await sendCdp(tabId, "DOM.focus", { nodeId: candidate.nodeId });
+        return true;
+      } catch {
+        // Wrappers com papel de editor podem conter o ponto sem aceitarem foco.
+      }
     }
   }
   const node = await sendCdp(tabId, "DOM.getNodeForLocation", {
@@ -1287,8 +1292,14 @@ async function focusTargetAtPoint(tabId, target) {
     ignorePointerEventsNone: true,
   });
   if (node?.backendNodeId) {
-    await sendCdp(tabId, "DOM.focus", { backendNodeId: node.backendNodeId });
+    try {
+      await sendCdp(tabId, "DOM.focus", { backendNodeId: node.backendNodeId });
+      return true;
+    } catch {
+      // O clique CDP subsequente ainda pode focar o editor real sob o ponto.
+    }
   }
+  return false;
 }
 
 async function replaceFocusedText(tabId, value) {

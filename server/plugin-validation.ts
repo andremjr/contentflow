@@ -30,6 +30,7 @@ const presentationSchema = z
       "image-gallery",
       "audio-player",
       "video-player",
+      "storyboard-player",
       "decision",
     ]),
   })

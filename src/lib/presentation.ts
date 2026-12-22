@@ -12,6 +12,8 @@ export function getCompatiblePresentationRenderers(shape: ValueShape): Presentat
     if (shape.family === "audio") return ["auto", "audio-player", "file-list"];
     if (shape.family === "video") return ["auto", "video-player", "file-list"];
     if (shape.representation === "artifact") return ["auto", "file-list", "text-long"];
+    if (shape.cardinality === "one")
+      return ["auto", "text-short", "text-long", "storyboard-player"];
     return shape.cardinality === "many"
       ? ["auto", "list", "tags", "text-long"]
       : ["auto", "text-short", "text-long"];

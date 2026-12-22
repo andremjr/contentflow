@@ -45,6 +45,22 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 type Translation = [english: string, spanish: string];
 
 const PHRASES: Record<string, Translation> = {
+  "Prévia animada do storyboard": [
+    "Animated storyboard preview",
+    "Vista previa animada del storyboard",
+  ],
+  "Cenas sincronizadas com a narração, reproduzidas na tela.": [
+    "Scenes synced to narration and played on screen.",
+    "Escenas sincronizadas con la narración y reproducidas en pantalla.",
+  ],
+  "Prévia do storyboard indisponível.": [
+    "Storyboard preview unavailable.",
+    "Vista previa del storyboard no disponible.",
+  ],
+  "Reproduzir prévia": ["Play preview", "Reproducir vista previa"],
+  "Pausar prévia": ["Pause preview", "Pausar vista previa"],
+  "Posição da prévia": ["Preview position", "Posición de la vista previa"],
+  Cena: ["Scene", "Escena"],
   "Preferências do aplicativo": ["Application preferences", "Preferencias de la aplicación"],
   "Suporte e diagnóstico": ["Support and diagnostics", "Soporte y diagnóstico"],
   "Inclui códigos de erro, etapas, horários e versões técnicas do aplicativo e dos plugins.": [

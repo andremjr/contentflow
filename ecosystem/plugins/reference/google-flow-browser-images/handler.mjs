@@ -413,34 +413,51 @@ async function applyTileMetadataPatch(bearerToken, projectId, workflowId, metada
 
 async function ensureAgentOff(client, sessionId, signal) {
   const expression = `(() => {
-    const btns = [...document.querySelectorAll('button[aria-pressed]')];
-    const txt = (b) => ((b.querySelector('span.content') || b).textContent || '').trim().toLowerCase();
-    const byText = btns.filter(b => ['agente', 'agent'].includes(txt(b)));
-    const target = byText.length ? byText[0] : (btns.find(b => b.querySelector('span.content')) || null);
-    if (!target || target.getAttribute('aria-pressed') !== 'true') return { active: false };
-    target.click();
-    return { active: true, clicked: true };
+    const visible = (el) => Boolean(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+    const text = (el) => ((el?.querySelector?.('span.content') || el)?.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const buttons = [...document.querySelectorAll('button')].filter(visible);
+    const canonical = buttons.find((button) => button.matches?.('button.agent-mode-chip'));
+    const pressed = buttons.find((button) => button.getAttribute('aria-pressed') === 'true' && /^(?:agente|agent)$/.test(text(button)));
+    const agentSessionOpen = buttons.some((button) => /^article_spark$/.test(text(button)) && /(?:agente|agent)/i.test(button.getAttribute('aria-label') || ''));
+    const closeSession = agentSessionOpen && buttons.find((button) => button.matches?.('button.header-action') && /^(?:fechar|close|cerrar)$/i.test(button.getAttribute('aria-label') || ''));
+    const canonicalActive = canonical && (canonical.getAttribute('aria-pressed') === 'true' || canonical.classList.contains('agent-mode-chip-checked'));
+    const classicComposer = Boolean(canonical && !canonicalActive) || buttons.some((button) => button.matches?.('button.settings-trigger-button'));
+    const target = canonicalActive ? canonical : pressed || closeSession;
+    if (!target) return { active: false, classicComposer };
+    if (window.FlowAuto?.dom2?.clicar) window.FlowAuto.dom2.clicar(target);
+    else target.click();
+    return { active: true, clicked: true, action: target === closeSession ? 'close-agent-session' : 'disable-agent' };
   })()`;
   const res = await evaluate(client, sessionId, expression);
   if (!res || (typeof res === "object" && !res.active)) return false;
   if (typeof res === "boolean") return res;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     if (signal?.aborted) break;
     await dynamicSleep(TIMING.DOM_SETTLE, signal);
     const check = await evaluate(
       client,
       sessionId,
       `(() => {
-      const btns = [...document.querySelectorAll('button[aria-pressed]')];
-      const txt = (b) => ((b.querySelector('span.content') || b).textContent || '').trim().toLowerCase();
-      const byText = btns.filter(b => ['agente', 'agent'].includes(txt(b)));
-      const target = byText.length ? byText[0] : (btns.find(b => b.querySelector('span.content')) || null);
-      return Boolean(target && target.getAttribute('aria-pressed') === 'true');
+      const visible = (el) => Boolean(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+      const buttons = [...document.querySelectorAll('button')].filter(visible);
+      const text = (el) => ((el?.querySelector?.('span.content') || el)?.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+      const canonical = buttons.find((button) => button.matches?.('button.agent-mode-chip'));
+      const canonicalActive = canonical && (canonical.getAttribute('aria-pressed') === 'true' || canonical.classList.contains('agent-mode-chip-checked'));
+      const agentSessionOpen = buttons.some((button) => /^article_spark$/.test(text(button)) && /(?:agente|agent)/i.test(button.getAttribute('aria-label') || ''));
+      const closeSession = agentSessionOpen && buttons.find((button) => button.matches?.('button.header-action') && /^(?:fechar|close|cerrar)$/i.test(button.getAttribute('aria-label') || ''));
+      const target = canonicalActive ? canonical : closeSession;
+      if (!target) return false;
+      if (window.FlowAuto?.dom2?.clicar) window.FlowAuto.dom2.clicar(target);
+      else target.click();
+      return true;
     })()`,
     );
     if (!check) return true;
   }
-  return true;
+  throw codedError(
+    "OUTPUT_VALIDATION_FAILED",
+    "Não foi possível confirmar o compositor clássico de Imagem; o prompt não foi enviado.",
+  );
 }
 
 async function triggerTrustedReactClick(client, sessionId, settings = {}) {
@@ -586,6 +603,7 @@ const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
 const FLOW_INTERNAL_CONTEXT = Symbol("flowInternalContext");
 const DEFAULT_PORT = 9333;
 const PROFILE_SETUP_WAIT_MS = Number.POSITIVE_INFINITY;
+const PROFILE_STATUS_WAIT_MS = 30_000;
 const EXTENSION_BRIDGE_ID = "com.contentflow.browser-bridge";
 const EXTENSION_PROTOCOL_VERSION = 2;
 const EXTENSION_PROTOCOL_RANGE = Object.freeze({ min: 2, max: 2 });
@@ -1031,7 +1049,7 @@ function resolveNavigationTarget(request) {
 function captchaRetryStatePath(request, services) {
   if (typeof services?.getWorkspacePath !== "function") return undefined;
   const key = createHash("sha256")
-    .update(`${request?.executionId || "execution"}:${request?.blockId || "block"}`)
+    .update(profileScopedExecutionKey(request))
     .digest("hex")
     .slice(0, 24);
   return services.getWorkspacePath(`.flow-captcha-retry-${key}.json`);
@@ -1096,7 +1114,7 @@ async function clearCaptchaRetryNavigation(request, services) {
 function generationCheckpointPath(request, services) {
   if (typeof services?.getWorkspacePath !== "function") return undefined;
   const key = createHash("sha256")
-    .update(`${request?.executionId || "execution"}:${request?.blockId || "block"}`)
+    .update(profileScopedExecutionKey(request))
     .digest("hex")
     .slice(0, 24);
   return services.getWorkspacePath(`.flow-generation-${key}.json`);
@@ -1105,7 +1123,7 @@ function generationCheckpointPath(request, services) {
 function generationCacheDirectory(request, services) {
   if (typeof services?.getWorkspacePath !== "function") return undefined;
   const key = createHash("sha256")
-    .update(`${request?.executionId || "execution"}:${request?.blockId || "block"}`)
+    .update(profileScopedExecutionKey(request))
     .digest("hex")
     .slice(0, 24);
   return services.getWorkspacePath(`.flow-generation-cache-${key}`);
@@ -1232,6 +1250,7 @@ async function readGenerationCheckpoint(request, services, prompts) {
     if (
       state?.executionId !== request.executionId ||
       state?.blockId !== request.blockId ||
+      state?.accountProfile !== normalizeAccountProfile(request?.configuration?.accountProfile) ||
       (state?.capabilityId
         ? state.capabilityId !== request.capabilityId
         : request.capabilityId !== "generate-images-in-browser") ||
@@ -1259,7 +1278,7 @@ async function saveGenerationCheckpoint(request, services, prompts, state) {
       promptDigest: generationPromptDigest(prompts),
       completedPromptIndexes: [...new Set(state.completedPromptIndexes)].sort((a, b) => a - b),
       files: state.files,
-      accountProfile: state.accountProfile,
+      accountProfile: normalizeAccountProfile(request?.configuration?.accountProfile),
       projectUrl:
         state.projectUrl && isFlowUrl(state.projectUrl, true)
           ? validateFlowUrl(state.projectUrl)
@@ -1295,6 +1314,10 @@ function normalizeAccountProfile(value) {
     );
   }
   return profile;
+}
+
+function profileScopedExecutionKey(request) {
+  return `${request?.executionId || "execution"}:${request?.blockId || "block"}:${normalizeAccountProfile(request?.configuration?.accountProfile)}`;
 }
 
 function stableProfileOffset(profile) {
@@ -1409,9 +1432,13 @@ function resolveGenerationPreferences(configuration = {}) {
   if (!Object.hasOwn(ASPECT_RATIOS, aspectRatioKey)) {
     throw codedError("INVALID_CONFIGURATION", "aspectRatio não é reconhecido.");
   }
+  // Automatic means preserving the model currently selected by Flow. It must
+  // not be translated into an explicit Pro selection: model availability and
+  // visible labels vary by account, and forcing that control can eliminate an
+  // otherwise healthy profile before any prompt is submitted.
   const modelKey =
     requestedModelKey === "flow_auto"
-      ? "nano_banana_pro"
+      ? null
       : Object.hasOwn(IMAGE_MODELS, requestedModelKey)
         ? requestedModelKey
         : null;
@@ -1421,10 +1448,14 @@ function resolveGenerationPreferences(configuration = {}) {
     modelKey,
     imageModelName: modelKey ? IMAGE_MODELS[modelKey] : null,
     imageModelLabel:
-      customModelLabel || discoveredModelLabel || MODEL_LABELS[requestedModelKey] || null,
+      customModelLabel ||
+      discoveredModelLabel ||
+      (requestedModelKey === "flow_auto" ? null : MODEL_LABELS[requestedModelKey]) ||
+      null,
     aspectRatioKey,
     imageAspectRatio: ASPECT_RATIOS[aspectRatioKey],
-    // "flow_auto" is the automatic Pro -> 2 -> 2 Lite chain by definition.
+    // Auto preserves Flow's current model. If that model reports a limit while
+    // generating, the known fallback chain may still switch to Nano Banana 2.
     // Older Method snapshots may contain fallbackOnModelLimit=false from the
     // previous schema default, so that stale flag must not disable auto mode.
     // A custom visible Flow label has no known fallback chain and therefore
@@ -1438,7 +1469,7 @@ function resolveGenerationPreferences(configuration = {}) {
 function visualProductionCheckpointPath(request, services) {
   if (typeof services?.getWorkspacePath !== "function") return undefined;
   const key = createHash("sha256")
-    .update(`${request?.executionId || "execution"}:${request?.blockId || "block"}`)
+    .update(profileScopedExecutionKey(request))
     .digest("hex")
     .slice(0, 24);
   return services.getWorkspacePath(`.flow-visual-production-${key}.json`);
@@ -1472,6 +1503,7 @@ async function readVisualProductionCheckpoint(request, services, descriptor) {
     if (
       state?.executionId !== request.executionId ||
       state?.blockId !== request.blockId ||
+      state?.accountProfile !== normalizeAccountProfile(request?.configuration?.accountProfile) ||
       state?.digest !== visualProductionDigest(descriptor)
     ) {
       return undefined;
@@ -1769,8 +1801,12 @@ function configurationForProjectContinuation(configuration, projectUrl) {
 
 function visualBatchSessionPath(request, services) {
   if (typeof services?.getWorkspacePath !== "function") return undefined;
+  // Parallel profile lanes share the plugin workspace, but they do not share a
+  // browser project or an external-effect checkpoint. Scoping this file only by
+  // execution + block allowed concurrent read/modify/write cycles from distinct
+  // physical profiles to overwrite each other's baselines and cleanup state.
   const key = createHash("sha256")
-    .update(`${request?.executionId || "execution"}:${request?.blockId || "block"}`)
+    .update(profileScopedExecutionKey(request))
     .digest("hex")
     .slice(0, 24);
   return services.getWorkspacePath(`.flow-visual-batch-${key}.json`);
@@ -2844,6 +2880,7 @@ async function attachExtensionBridge(
   const attachWorkerSession = async (timeoutMs = waitMs) => {
     const deadline = Date.now() + timeoutMs;
     const rejectedTargets = new Set();
+    let incompatibleBridgeFound = false;
     let nextDiscoveryAt = 0;
     while (Date.now() < deadline) {
       if (signal?.aborted) throw codedError("CANCELLED", "Execução cancelada.");
@@ -2883,7 +2920,7 @@ async function attachExtensionBridge(
             return { target: candidate, sessionId: attached.sessionId, identity };
           }
           if (identity?.bridgeId === EXTENSION_BRIDGE_ID) {
-            throw codedError("BRIDGE_INCOMPATIBLE", "A extensão instalada é incompatível.");
+            incompatibleBridgeFound = true;
           }
         } catch (error) {
           if (!isMissingCdpSession(error)) throw error;
@@ -2897,10 +2934,12 @@ async function attachExtensionBridge(
       }
       await sleep(250, signal);
     }
-    throw codedError(
-      "BRIDGE_MISSING",
-      "A ContentFlow Browser Bridge não está instalada neste perfil do Chrome. Abra chrome://extensions, ative o modo do desenvolvedor, use Carregar sem compactação na pasta contentflow-browser-bridge e recarregue a extensão. O plugin não continuará usando teclado ou mouse como alternativa.",
-    );
+    throw incompatibleBridgeFound
+      ? codedError("BRIDGE_INCOMPATIBLE", "A extensão instalada é incompatível.")
+      : codedError(
+          "BRIDGE_MISSING",
+          "A ContentFlow Browser Bridge não está instalada neste perfil do Chrome. Abra chrome://extensions, ative o modo do desenvolvedor, use Carregar sem compactação na pasta contentflow-browser-bridge e recarregue a extensão. O plugin não continuará usando teclado ou mouse como alternativa.",
+        );
   };
 
   ({
@@ -3291,16 +3330,40 @@ async function waitForPageReady(client, sessionId, signal, timeoutMs = 30000) {
   }
 }
 
-async function attachFlowPage(client, startUrl, pinned, signal, interactive = false) {
+async function attachFlowPage(
+  client,
+  startUrl,
+  pinned,
+  signal,
+  interactive = false,
+  preserveExistingFlowPage = false,
+  compactProfilePages = false,
+) {
   const { targetInfos = [] } = await client.send("Target.getTargets");
-  let target =
-    targetInfos.find((item) => item.type === "page" && isFlowUrl(item.url)) ||
-    targetInfos.find((item) => item.type === "page");
+  const existingFlowTarget = targetInfos.find(
+    (item) => item.type === "page" && isFlowUrl(item.url),
+  );
+  let target = existingFlowTarget || targetInfos.find((item) => item.type === "page");
 
   let targetId = target?.targetId;
   if (!targetId) {
     const created = await client.send("Target.createTarget", { url: FLOW_LANDING_URL });
     targetId = created.targetId;
+  }
+
+  if (compactProfilePages) {
+    for (const candidate of targetInfos) {
+      if (
+        candidate.type !== "page" ||
+        candidate.targetId === targetId ||
+        typeof candidate.targetId !== "string"
+      ) {
+        continue;
+      }
+      await client
+        .send("Target.closeTarget", { targetId: candidate.targetId })
+        .catch(() => undefined);
+    }
   }
 
   const { sessionId } = await client.send("Target.attachToTarget", { targetId, flatten: true });
@@ -3343,7 +3406,9 @@ async function attachFlowPage(client, startUrl, pinned, signal, interactive = fa
 
   const destinationUrl =
     pinned && startUrl && isFlowUrl(startUrl, true) ? startUrl : FLOW_LANDING_URL;
-  await client.send("Page.navigate", { url: destinationUrl }, sessionId);
+  if (!(preserveExistingFlowPage && existingFlowTarget)) {
+    await client.send("Page.navigate", { url: destinationUrl }, sessionId);
+  }
   await waitForPageReady(client, sessionId, signal);
 
   return { sessionId, targetId };
@@ -3966,8 +4031,18 @@ async function findNativeReference(client, sessionId, mediaId) {
   );
 }
 
+function attachableNativeReference(current, persisted) {
+  if (current?.mediaId && current?.name) return current;
+  const mediaId = String(persisted?.mediaId || "").trim();
+  const name = String(persisted?.name || "").trim();
+  return RPC_UUID_RE.test(mediaId) ? { mediaId, ...(name ? { name } : {}) } : null;
+}
+
 async function attachNativeReference(client, sessionId, reference, signal, step, locale) {
-  const current = await findNativeReference(client, sessionId, reference.mediaId);
+  const current = attachableNativeReference(
+    await findNativeReference(client, sessionId, reference.mediaId),
+    reference,
+  );
   if (!current) throw codedError("OUTPUT_VALIDATION_FAILED", referenceMessage(locale, "missing"));
   const before = await attachedReferenceCount(client, sessionId);
   const confirmed = await evaluate(
@@ -3975,7 +4050,7 @@ async function attachNativeReference(client, sessionId, reference, signal, step,
     sessionId,
     `(async () => {
     const attach = window.FlowAuto?.refs2?.attachImageRefViaAddPanel;
-    return typeof attach === "function" && await attach(null, null, ${JSON.stringify(current.mediaId)});
+    return typeof attach === "function" && await attach(null, ${JSON.stringify(current.name || null)}, ${JSON.stringify(current.mediaId)});
   })()`,
   ).catch(() => false);
   if (!confirmed)
@@ -4001,6 +4076,7 @@ async function prepareAllFlowReferences(
   projectUrl,
   settings,
   step,
+  attachReferences = true,
 ) {
   const context = {
     projectUrl,
@@ -4017,7 +4093,13 @@ async function prepareAllFlowReferences(
       // Import an already persisted provider fact into the plugin-owned catalogue;
       // old operational facts are preserved verbatim, without a core adapter.
       const mediaId = saved?.mediaId || image.flowMediaId;
-      let reference = mediaId ? await findNativeReference(client, sessionId, mediaId) : null;
+      let reference = mediaId
+        ? attachableNativeReference(await findNativeReference(client, sessionId, mediaId), saved)
+        : null;
+      if (reference && !attachReferences) {
+        await rememberMedia(services, digest, context, reference);
+        return reference;
+      }
       if (!(await clearAttachedReferenceImages(client, sessionId, bridge, services.signal, step)))
         throw codedError(
           "OUTPUT_VALIDATION_FAILED",
@@ -4080,6 +4162,7 @@ async function prepareAllFlowReferences(
       return reference;
     },
     referenceMessage(request.context?.locale, "unavailable"),
+    { requireName: attachReferences },
   );
 }
 
@@ -4695,10 +4778,24 @@ async function clickGenerateAndConfirm(
         const promptText = (prompt?.innerText || prompt?.textContent || prompt?.value || '').replace(/\s+/g, ' ').trim();
         const pending = cfAll('flow-pending-tile, [aria-busy="true"], [role="progressbar"], [class*="loading" i], [class*="spinner" i]')
           .filter(cfVisible).length;
+        const stopVisible = cfAll('button, [role="button"]')
+          .filter(cfVisible)
+          .some(el => /^(?:stop|parar|detener|cancel generation|cancelar geração|cancelar generación)$/i.test(cfText(el)) || /(?:stop|parar|detener|cancel generation|cancelar geração|cancelar generación)/i.test(el.getAttribute?.('aria-label') || ''));
+        const agentComposer = !cfAll('button.settings-trigger-button').some(cfVisible) &&
+          cfAll('button, [role="button"]')
+            .filter(cfVisible)
+            .some(el => /(?:iniciar geração|start generation|iniciar generación)/i.test(el.getAttribute?.('aria-label') || ''));
+        const responseCount = cfAll('button, [role="button"]')
+          .filter(cfVisible)
+          .filter(el => /(?:thumb_up|gostei|me gusta|like)/i.test((el.textContent || '') + ' ' + cfText(el)) || /(?:thumbs up|boa resposta|gostei|me gusta)/i.test(el.getAttribute?.('aria-label') || ''))
+          .length;
         return {
           promptText,
           disabled: Boolean(button && (button.disabled || button.getAttribute('aria-disabled') === 'true')),
           pending,
+          stopVisible,
+          agentComposer,
+          responseCount,
         };
       })()`,
     );
@@ -4711,7 +4808,9 @@ async function clickGenerateAndConfirm(
       if (
         after?.promptText !== before?.promptText ||
         (!before?.disabled && after?.disabled) ||
-        Number(after?.pending || 0) > Number(before?.pending || 0)
+        Number(after?.pending || 0) > Number(before?.pending || 0) ||
+        (!before?.stopVisible && after?.stopVisible) ||
+        Number(after?.responseCount || 0) > Number(before?.responseCount || 0)
       ) {
         return true;
       }
@@ -4719,6 +4818,32 @@ async function clickGenerateAndConfirm(
     }
     return false;
   };
+  const uncertainSubmission = () => {
+    const error = codedError(
+      "COMMAND_OUTCOME_UNKNOWN",
+      flowMediaMessage(locale, "generationNotConfirmed"),
+      false,
+    );
+    error.externalEffectUncertain = true;
+    return error;
+  };
+  if (before?.agentComposer) {
+    const enter = await bridge.dispatch(
+      "pressEnter",
+      {
+        selectors: [
+          '[data-slate-editor="true"]',
+          '[contenteditable="true"][role="textbox"]',
+          '[contenteditable="true"]',
+        ],
+      },
+      `${operationKey}:agent-enter`,
+    );
+    if (await waitForEffect(8_000)) {
+      return { ...enter, confirmed: true, mechanism: "bridge-agent-enter" };
+    }
+    throw uncertainSubmission();
+  }
   const directFirst = await evaluate(
     client,
     sessionId,
@@ -4730,8 +4855,9 @@ async function clickGenerateAndConfirm(
       return true;
     })()`,
   ).catch(() => false);
-  if (directFirst === true && (await waitForEffect(8_000))) {
-    return { ok: true, confirmed: true, mechanism: "flow-dom-submit" };
+  if (directFirst === true) {
+    if (await waitForEffect(8_000))
+      return { ok: true, confirmed: true, mechanism: "flow-dom-submit" };
   }
   const canonicalFirst = await evaluate(
     client,
@@ -4741,8 +4867,9 @@ async function clickGenerateAndConfirm(
       return (await window.FlowAuto.editor2.clickSubmit()) === true;
     })()`,
   ).catch(() => false);
-  if (canonicalFirst === true && (await waitForEffect(15_000))) {
-    return { ok: true, confirmed: true, mechanism: "flowauto-editor2-clickSubmit" };
+  if (canonicalFirst === true) {
+    if (await waitForEffect(15_000))
+      return { ok: true, confirmed: true, mechanism: "flowauto-editor2-clickSubmit" };
   }
   let click;
   try {
@@ -4753,8 +4880,10 @@ async function clickGenerateAndConfirm(
       throw cause;
     click = { ok: false, mechanism: "control-not-found" };
   }
-  if (click.ok !== false && (await waitForEffect(5_000))) {
-    return { ...click, confirmed: true, mechanism: click.mechanism };
+  if (click.ok !== false) {
+    if (await waitForEffect(5_000))
+      return { ...click, confirmed: true, mechanism: click.mechanism };
+    throw uncertainSubmission();
   }
   const canonicalSubmit = await evaluate(
     client,
@@ -4764,8 +4893,10 @@ async function clickGenerateAndConfirm(
       return (await window.FlowAuto.editor2.clickSubmit()) === true;
     })()`,
   ).catch(() => false);
-  if (canonicalSubmit === true && (await waitForEffect(15_000))) {
-    return { ok: true, confirmed: true, mechanism: "flowauto-editor2-clickSubmit" };
+  if (canonicalSubmit === true) {
+    if (await waitForEffect(15_000))
+      return { ok: true, confirmed: true, mechanism: "flowauto-editor2-clickSubmit" };
+    throw uncertainSubmission();
   }
   let semanticClick = { ok: false };
   try {
@@ -4791,8 +4922,10 @@ async function clickGenerateAndConfirm(
     )
       throw cause;
   }
-  if (await waitForEffect(8_000)) {
-    return { ...semanticClick, confirmed: true, mechanism: "bridge-clickGenerate" };
+  if (semanticClick.ok !== false) {
+    if (await waitForEffect(8_000))
+      return { ...semanticClick, confirmed: true, mechanism: "bridge-clickGenerate" };
+    throw uncertainSubmission();
   }
   const enter = await bridge.dispatch(
     "pressEnter",
@@ -4808,7 +4941,7 @@ async function clickGenerateAndConfirm(
   if (await waitForEffect(5_000)) {
     return { ...enter, confirmed: true, mechanism: enter.mechanism };
   }
-  throw codedError("OUTPUT_VALIDATION_FAILED", flowMediaMessage(locale, "generationNotConfirmed"));
+  throw uncertainSubmission();
 }
 
 async function getActiveFlowProjectUrl(client, sessionId) {
@@ -4846,11 +4979,148 @@ async function ensureFlowModelAndRatio(
       client,
       sessionId,
       `(() => { ${DEEP_HELPERS}
-        return cfAll('[role="radio"]')
+        const hasGenerationControl = cfAll('[role="radio"]')
           .filter(cfVisible)
           .some(el => /^(?:image|imagem|video|vídeo|frames|x[1-4]|\\d+:\\d+)$/i.test(cfText(el).replace(/^(?:image|videocam|crop_[^ ]+)\s+/i, '')));
+        const hasSaveAction = cfAll('button, [role="button"]')
+          .filter(cfVisible)
+          .some(el => /^(?:salvar|save|guardar)$/i.test(cfText(el)));
+        return hasGenerationControl || hasSaveAction;
       })()`,
     );
+  const closeSettingsPanel = async (operationKey) => {
+    if (!(await settingsPanelIsOpen())) return;
+    try {
+      const saved = await evaluate(
+        client,
+        sessionId,
+        `(() => { ${DEEP_HELPERS}
+          const button = cfAll('button.settings-save-button, button, [role="button"]')
+            .filter(cfVisible)
+            .find(el => /^(?:salvar|save|guardar)$/i.test(cfText(el)));
+          if (!button) return false;
+          button.scrollIntoView({ block: 'center', inline: 'center' });
+          if (window.FlowAuto?.dom2?.clicar) window.FlowAuto.dom2.clicar(button);
+          else button.click();
+          return true;
+        })()`,
+      );
+      if (saved) await sleep(700, signal);
+    } catch {}
+    if (!(await settingsPanelIsOpen())) return;
+    try {
+      await bridge.dispatch(
+        "click",
+        {
+          selectors: ["button"],
+          textIncludes: ["Salvar", "Save", "Guardar"],
+        },
+        `${operationKey}:save`,
+      );
+      await sleep(500, signal);
+    } catch {}
+    if (!(await settingsPanelIsOpen())) return;
+    await bridge.dispatch(
+      "click",
+      {
+        selectors: [
+          'button[aria-label*="gatilho de configura" i]',
+          'button[aria-label*="settings trigger" i]',
+          'button[aria-label*="generation settings" i]',
+          'button[aria-label*="configura" i]',
+          'button[aria-label*="ajuste" i]',
+        ],
+      },
+      `${operationKey}:toggle`,
+    );
+    await sleep(500, signal);
+  };
+  const ensureUnitaryImageDefault = async () => {
+    if (!forceImageMode || outputCount !== 1) return;
+    const composerState = await evaluate(
+      client,
+      sessionId,
+      `(() => { ${DEEP_HELPERS}
+        const trigger = cfAll('button.settings-trigger-button').filter(cfVisible)[0];
+        return trigger ? cfText(trigger) : '';
+      })()`,
+    );
+    if (/(?:^|\s)x1(?:\s|$)/i.test(String(composerState || ""))) return;
+
+    if (!(await settingsPanelIsOpen())) {
+      const opened = await evaluate(
+        client,
+        sessionId,
+        `(() => { ${DEEP_HELPERS}
+          const button = cfAll('button, [role="button"]')
+            .filter(cfVisible)
+            .find(el => /^tune$/i.test((el.textContent || '').trim()) && /(?:configura|settings|ajustes)/i.test(el.getAttribute?.('aria-label') || ''));
+          if (!button) return false;
+          button.click();
+          return true;
+        })()`,
+      );
+      if (opened) {
+        const deadline = Date.now() + 5_000;
+        while (Date.now() < deadline && !(await settingsPanelIsOpen())) {
+          await sleep(200, signal);
+        }
+      }
+    }
+    if (!(await settingsPanelIsOpen())) {
+      step?.(
+        "O perfil não expôs um controle seguro para confirmar x1; mantendo a configuração atual.",
+      );
+      return;
+    }
+    const configured = await evaluate(
+      client,
+      sessionId,
+      `(() => { ${DEEP_HELPERS}
+        const toggles = cfAll('button.mat-button-toggle-button, button[role="radio"], [role="radio"]')
+          .filter(cfVisible);
+        const x1 = toggles.find(el => /^x1$/i.test(cfText(el)));
+        if (x1) x1.click();
+        return { x1: Boolean(x1) };
+      })()`,
+    );
+    await sleep(500, signal);
+    await closeSettingsPanel("image-settings:save-unitary-default");
+    if (configured?.x1) step?.("Quantidade padrão do perfil confirmada em x1.");
+  };
+  let ratioConfirmedViaEngine = false;
+  let countConfirmedViaEngine = false;
+  if (ratioLabel || (Number.isInteger(outputCount) && outputCount >= 1 && outputCount <= 4)) {
+    try {
+      const configured = await evaluate(
+        client,
+        sessionId,
+        `(async () => window.FlowAuto?.adapter?.configureGeneration
+          ? await window.FlowAuto.adapter.configureGeneration({
+              ${forceImageMode ? 'type: "image",' : ""}
+              aspectRatio: ${JSON.stringify(ratioLabel || null)},
+              variants: ${JSON.stringify(
+                Number.isInteger(outputCount) && outputCount >= 1 && outputCount <= 4
+                  ? outputCount
+                  : null,
+              )}
+            })
+          : null)()`,
+      );
+      ratioConfirmedViaEngine =
+        !ratioLabel || (configured?.ok === true && configured?.config?.aspect === ratioLabel);
+      countConfirmedViaEngine =
+        !(Number.isInteger(outputCount) && outputCount >= 1 && outputCount <= 4) ||
+        (configured?.ok === true && configured?.config?.variants === outputCount);
+      if (ratioLabel && ratioConfirmedViaEngine) {
+        step?.(`Proporção confirmada via engine do Flow: ${ratioLabel}.`);
+      }
+      if (countConfirmedViaEngine && Number.isInteger(outputCount) && outputCount >= 1) {
+        step?.(`Quantidade por prompt confirmada via engine do Flow: x${outputCount}.`);
+      }
+    } catch {}
+    await closeSettingsPanel("image-settings:close-after-engine");
+  }
   if (videoMode || durationSeconds) {
     const configured = await evaluate(
       client,
@@ -4876,21 +5146,39 @@ async function ensureFlowModelAndRatio(
       }),
     );
   }
-  if (modelName) {
-    step?.(`Configurando modelo no Google Flow: ${modelName}...`);
+  if (modelName || forceImageMode) {
+    if (modelName) step?.(`Configurando modelo no Google Flow: ${modelName}...`);
     try {
+      let imageModeConfirmedViaEngine = false;
+      if (forceImageMode) {
+        try {
+          const configured = await evaluate(
+            client,
+            sessionId,
+            `(async () => window.FlowAuto?.adapter?.configureGeneration
+              ? await window.FlowAuto.adapter.configureGeneration({ type: "image" })
+              : null)()`,
+          );
+          imageModeConfirmedViaEngine =
+            configured?.ok === true && configured?.config?.type === "image";
+          if (imageModeConfirmedViaEngine) {
+            step?.("Modo Imagem confirmado via engine do Flow.");
+          }
+        } catch {}
+      }
       let current = await evaluate(
         client,
         sessionId,
         `(() => { ${DEEP_HELPERS}
-          const btn = cfAll('button[aria-label], [role="button"][aria-label]')
+          const btn = cfAll('button.settings-trigger-button, button[aria-label], [role="button"][aria-label]')
             .filter(cfVisible)
-            .find(el => /(gatilho de configura|settings trigger|generation settings)/i.test(el.getAttribute('aria-label') || ''));
+            .find(el => el.matches?.('button.settings-trigger-button') || /(gatilho de configura(?:ções)? de gera|settings trigger|generation settings)/i.test(el.getAttribute('aria-label') || ''));
           return btn ? cfText(btn) : '';
         })()`,
       );
       if (
         forceImageMode &&
+        !imageModeConfirmedViaEngine &&
         !/(?:imagem|image|nano\s+banana|gem[_\s-]*pix)/i.test(String(current || ""))
       ) {
         let modeSelectionError;
@@ -4900,6 +5188,7 @@ async function ensureFlowModelAndRatio(
               "click",
               {
                 selectors: [
+                  "button.settings-trigger-button",
                   'button[aria-label*="gatilho de configura" i]',
                   'button[aria-label*="settings trigger" i]',
                   'button[aria-label*="generation settings" i]',
@@ -4944,9 +5233,9 @@ async function ensureFlowModelAndRatio(
               client,
               sessionId,
               `(() => { ${DEEP_HELPERS}
-                const btn = cfAll('button[aria-label], [role="button"][aria-label]')
+                const btn = cfAll('button.settings-trigger-button, button[aria-label], [role="button"][aria-label]')
                   .filter(cfVisible)
-                  .find(el => /(gatilho de configura|settings trigger|generation settings)/i.test(el.getAttribute('aria-label') || ''));
+                  .find(el => el.matches?.('button.settings-trigger-button') || /(gatilho de configura(?:ções)? de gera|settings trigger|generation settings)/i.test(el.getAttribute('aria-label') || ''));
                 return btn ? cfText(btn) : '';
               })()`,
             );
@@ -4968,6 +5257,7 @@ async function ensureFlowModelAndRatio(
         step?.(`Modo Imagem confirmado (${current}).`);
       }
       if (
+        modelName &&
         !String(current || "")
           .toLowerCase()
           .includes(modelName.toLowerCase())
@@ -5028,43 +5318,74 @@ async function ensureFlowModelAndRatio(
           }
           step?.(`Modelo de imagem confirmado: ${modelName}.`);
         }
-      } else {
+      } else if (modelName) {
         step?.(`Modelo de imagem já confirmado: ${modelName}.`);
       }
     } catch (err) {
       if (err?.code === "OUTPUT_VALIDATION_FAILED") throw err;
       throw codedError(
         "OUTPUT_VALIDATION_FAILED",
-        `Não foi possível confirmar o modelo de imagem ${modelName}: ${err?.message || err}. O prompt não foi enviado.`,
+        `Não foi possível confirmar ${modelName ? `o modelo de imagem ${modelName}` : "o modo Imagem"}: ${err?.message || err}. O prompt não foi enviado.`,
       );
     }
   }
 
-  if (ratioLabel) {
+  if (ratioLabel && !ratioConfirmedViaEngine) {
     step?.(`Configurando proporção no Google Flow: ${ratioLabel}...`);
     try {
       if (!(await settingsPanelIsOpen())) {
-        await bridge.dispatch("click", {
-          selectors: [
-            'button[aria-label*="configura" i]',
-            'button[aria-label*="setting" i]',
-            'button[aria-label*="ajuste" i]',
-          ],
-        });
-        await sleep(500, signal);
+        const hasComposerSettingsTrigger = await evaluate(
+          client,
+          sessionId,
+          `(() => { ${DEEP_HELPERS}
+            return cfAll('button.settings-trigger-button, button[aria-label], [role="button"][aria-label]')
+              .filter(cfVisible)
+              .some(el => el.matches?.('button.settings-trigger-button') || /(gatilho de configura(?:ções)? de gera|settings trigger|generation settings)/i.test(el.getAttribute('aria-label') || ''));
+          })()`,
+        );
+        if (hasComposerSettingsTrigger) {
+          await bridge.dispatch("click", {
+            selectors: [
+              "button.settings-trigger-button",
+              'button[aria-label*="gatilho de configura" i]',
+              'button[aria-label*="settings trigger" i]',
+              'button[aria-label*="generation settings" i]',
+            ],
+          });
+          await sleep(500, signal);
+        } else {
+          step?.(
+            "O compositor atual não expõe o controle de proporção; mantendo o padrão do perfil.",
+          );
+        }
       }
-      await bridge.dispatch("click", {
-        selectors: ['button[role="radio"]', '[role="radio"]'],
-        textIncludes: [ratioLabel, `crop_${ratioLabel.replace(":", "_")}`],
-      });
-      await sleep(600, signal);
-      step?.(`Proporção selecionada: ${ratioLabel}.`);
+      if (await settingsPanelIsOpen()) {
+        await bridge.dispatch("click", {
+          selectors: ["button.mat-button-toggle-button", 'button[role="radio"]', '[role="radio"]'],
+          textIncludes: [ratioLabel],
+        });
+        await sleep(600, signal);
+        step?.(`Proporção selecionada: ${ratioLabel}.`);
+      } else {
+        step?.(
+          `Proporção ${ratioLabel} não alterada porque o controle do compositor não está disponível.`,
+        );
+      }
     } catch (err) {
       step?.(`Aviso ao aplicar proporção (${err?.message || err}). Continuando.`);
     }
   }
 
-  if (Number.isInteger(outputCount) && outputCount >= 1 && outputCount <= 4) {
+  // Flow's current image composer is already unitary when it does not expose
+  // an output-count control. Requiring a visible x1 radio would reject healthy
+  // accounts before submission. Counts above one remain explicit and must be
+  // confirmed because they materially change the external effect.
+  if (
+    Number.isInteger(outputCount) &&
+    outputCount >= 2 &&
+    outputCount <= 4 &&
+    !countConfirmedViaEngine
+  ) {
     const targetCount = `x${outputCount}`;
     const readCountState = () =>
       evaluate(
@@ -5124,29 +5445,9 @@ async function ensureFlowModelAndRatio(
       }
     }
     step?.(`Quantidade por prompt confirmada: ${targetCount}.`);
-    if (await settingsPanelIsOpen()) {
-      await bridge.dispatch(
-        "click",
-        {
-          selectors: [
-            'button[aria-label*="gatilho de configura" i]',
-            'button[aria-label*="settings trigger" i]',
-            'button[aria-label*="generation settings" i]',
-          ],
-        },
-        "image-settings:close",
-      );
-      await sleep(500, signal);
-    }
+    await closeSettingsPanel("image-settings:close");
   } else if (ratioLabel && (await settingsPanelIsOpen())) {
-    await bridge.dispatch("click", {
-      selectors: [
-        'button[aria-label*="gatilho de configura" i]',
-        'button[aria-label*="settings trigger" i]',
-        'button[aria-label*="generation settings" i]',
-      ],
-    });
-    await sleep(500, signal);
+    await closeSettingsPanel("image-settings:close-after-ratio");
   }
 
   if (resolutionLabel) {
@@ -5172,7 +5473,8 @@ function animationPrompts(request, prompts) {
       : [];
 }
 
-async function attachSelectedFlowFrame(client, sessionId, mediaUuid, step) {
+async function attachSelectedFlowFrame(client, sessionId, reference, step) {
+  const mediaUuid = reference?.mediaId;
   if (!mediaUuid) return false;
   const attached = await evaluate(
     client,
@@ -5180,7 +5482,7 @@ async function attachSelectedFlowFrame(client, sessionId, mediaUuid, step) {
     `(async () => {
       const attach = window.FlowAuto?.refs2?.attachFrameByWorkflowId;
       return typeof attach === "function"
-        ? await attach(null, "inicial", null, ${JSON.stringify(mediaUuid)})
+        ? await attach(null, "inicial", ${JSON.stringify(reference?.name || null)}, ${JSON.stringify(mediaUuid)})
         : false;
     })()`,
   );
@@ -5441,15 +5743,19 @@ async function runSubmissionRound(tasks, maxInFlight, submit, onState, options =
   const minDelayMs = Math.max(0, Number(options.minDelayMs) || 0);
   const wait = options.wait ?? ((ms) => sleep(ms, options.signal));
   let nextSubmissionAt = 0;
+  let outcomeCallbackError;
 
   const currentLimit = () => {
     const value = typeof maxInFlight === "function" ? maxInFlight() : maxInFlight;
     return Math.max(1, Number(value) || 1);
   };
-  const recordOutcome = (outcome) => {
+  const recordOutcome = async (outcome) => {
     active.delete(outcome.task.index);
-    if (outcome.ok) succeeded.push({ task: outcome.task, value: outcome.value });
-    else failed.push({ task: outcome.task, error: outcome.error });
+    const recorded = outcome.ok
+      ? { task: outcome.task, value: outcome.value }
+      : { task: outcome.task, error: outcome.error };
+    if (outcome.ok) succeeded.push(recorded);
+    else failed.push(recorded);
     onState?.({
       type: outcome.ok ? "succeeded" : "failed",
       task: outcome.task,
@@ -5458,6 +5764,14 @@ async function runSubmissionRound(tasks, maxInFlight, submit, onState, options =
       pending: pending.length,
     });
     if (!outcome.ok && options.failFast === true) pending.length = 0;
+    if (typeof options.onOutcome === "function") {
+      try {
+        await options.onOutcome({ ...recorded, ok: outcome.ok });
+      } catch (error) {
+        outcomeCallbackError ??= error;
+        pending.length = 0;
+      }
+    }
   };
 
   while (pending.length > 0 || active.size > 0) {
@@ -5488,9 +5802,9 @@ async function runSubmissionRound(tasks, maxInFlight, submit, onState, options =
           Promise.race(active.values()).then((outcome) => ({ type: "settled", outcome })),
           wait(delayRemaining).then(() => ({ type: "ready" })),
         ]);
-        if (event.type === "settled") recordOutcome(event.outcome);
+        if (event.type === "settled") await recordOutcome(event.outcome);
       } else {
-        recordOutcome(await Promise.race(active.values()));
+        await recordOutcome(await Promise.race(active.values()));
       }
       continue;
     }
@@ -5499,6 +5813,7 @@ async function runSubmissionRound(tasks, maxInFlight, submit, onState, options =
     if (delayRemaining > 0) await wait(delayRemaining);
   }
 
+  if (outcomeCallbackError) throw outcomeCallbackError;
   return { succeeded, failed };
 }
 
@@ -5607,13 +5922,14 @@ async function runGenerationPlan({
       minDelayMs: controller.getDelayMs(),
       signal,
       failFast,
+      async onOutcome(outcome) {
+        if (!outcome.ok) return;
+        results[outcome.task.index] = outcome.value;
+        errors[outcome.task.index] = undefined;
+        controller.success();
+        await onItemCompleted?.({ task: outcome.task, value: outcome.value });
+      },
     });
-    for (const success of outcome.succeeded) {
-      results[success.task.index] = success.value;
-      errors[success.task.index] = undefined;
-      controller.success();
-      await onItemCompleted?.(success);
-    }
     for (const failure of outcome.failed) {
       errors[failure.task.index] = failure.error;
       controller.failure(failure.error);
@@ -6178,7 +6494,12 @@ async function downloadGeneratedImage(
       services,
       createHash("sha256").update(bytes).digest("hex"),
       externalContext,
-      { mediaId: String(mediaId) },
+      {
+        mediaId: String(mediaId),
+        ...(typeof generated?.name === "string" && generated.name.trim()
+          ? { name: generated.name.trim() }
+          : {}),
+      },
     );
 
   return {
@@ -6230,10 +6551,70 @@ async function generatedVideosOnPage(client, sessionId) {
       const list = cfAll('video, video source')
         .map(el => el.currentSrc || el.src || '')
         .filter(src => String(src).toLowerCase().includes('flow-content.google/video/'));
+      if (typeof window.FlowAuto?.media2?.chegadas === 'function') {
+        for (const media of window.FlowAuto.media2.chegadas()) {
+          if (media?.kind === 'video' && String(media.url || '').toLowerCase().includes('flow-content.google/video/'))
+            list.push(media.url);
+        }
+      }
       return Array.from(new Set(list));
     })()`,
   );
   return mediaItemsFromVideoUrls(urls);
+}
+
+async function projectVideosForReconciliation(client, sessionId) {
+  const urls = await evaluate(
+    client,
+    sessionId,
+    `(async () => { ${DEEP_HELPERS}
+      const persisted = () => {
+        const list = cfAll('video, video source')
+          .map(el => el.currentSrc || el.src || '')
+          .filter(src => String(src).toLowerCase().includes('flow-content.google/video/'));
+        if (typeof window.FlowAuto?.media2?.chegadas === 'function') {
+          for (const media of window.FlowAuto.media2.chegadas()) {
+            if (media?.kind === 'video' && String(media.url || '').toLowerCase().includes('flow-content.google/video/'))
+              list.push(media.url);
+          }
+        }
+        return Array.from(new Set(list));
+      };
+      let found = persisted();
+      if (found.length) return found;
+      const videoFilter = cfAll('button').find(button => {
+        const text = String(button.innerText || button.textContent || '').replace(/\\s+/g, ' ').trim();
+        return /^(videocam\\s*)?(videos|vídeos)$/i.test(text);
+      });
+      if (videoFilter) {
+        videoFilter.click();
+        await new Promise(resolve => setTimeout(resolve, 800));
+      }
+      found = persisted();
+      if (found.length) return found;
+      const resultTile = cfAll('flow-video-tile').find(cfVisible);
+      if (resultTile) {
+        resultTile.click();
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          found = persisted();
+          if (found.length) return found;
+        }
+      }
+      return persisted();
+    })()`,
+  );
+  return mediaItemsFromVideoUrls(urls);
+}
+
+function freshVideosSinceBaseline(media, baselineUrls) {
+  const baseline = new Set(
+    (Array.isArray(baselineUrls) ? baselineUrls : []).map(imageMediaIdentity),
+  );
+  return (Array.isArray(media) ? media : []).filter(
+    (item) => !baseline.has(imageMediaIdentity(item?.video?.fifeUrl)),
+  );
 }
 
 async function waitForGeneratedVideosOnPage(
@@ -6244,7 +6625,6 @@ async function waitForGeneratedVideosOnPage(
   timeoutMs,
   isCancelled = () => false,
 ) {
-  const baseline = new Set(baselineUrls.map(imageMediaIdentity));
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline && !isCancelled()) {
     if (signal?.aborted) throw codedError("CANCELLED", "Execução cancelada.");
@@ -6306,8 +6686,9 @@ async function waitForGeneratedVideosOnPage(
           throw err;
         }
       }
-      const fresh = (await generatedVideosOnPage(client, sessionId)).filter(
-        (item) => !baseline.has(imageMediaIdentity(item.video.fifeUrl)),
+      const fresh = freshVideosSinceBaseline(
+        await generatedVideosOnPage(client, sessionId),
+        baselineUrls,
       );
       if (fresh.length > 0) return { media: fresh };
     } catch (err) {
@@ -6441,14 +6822,16 @@ async function configureProfile(request, services) {
       error?.message || "Perfil inválido.",
     );
   }
-  if (request?.invocation?.action === "status") {
+  const profileAction = request?.invocation?.action;
+  if (profileAction !== "status" && profileAction !== "prepare") {
+    return resultError("INVALID_CONFIGURATION", "Ação de configuração de perfil inválida.");
+  }
+
+  if (profileAction === "status" && !(await profileIsPrepared(runtime, runtime.accountProfile))) {
     return {
       status: "success",
-      values: { ready: await profileIsPrepared(runtime, runtime.accountProfile) },
+      values: { ready: false, message: `O perfil ${runtime.accountProfile} ainda não foi salvo.` },
     };
-  }
-  if (request?.invocation?.action !== "prepare") {
-    return resultError("INVALID_CONFIGURATION", "Ação de configuração de perfil inválida.");
   }
 
   let client, extensionBridge, browserInfo;
@@ -6464,8 +6847,17 @@ async function configureProfile(request, services) {
     });
     browserInfo = launched;
     client = await new CdpClient(launched.version.webSocketDebuggerUrl).connect(services.signal);
-    const page = await attachFlowPage(client, FLOW_LANDING_URL, true, services.signal, true);
-    const extensionWaitMs = PROFILE_SETUP_WAIT_MS;
+    const interactive = profileAction === "prepare";
+    const page = await attachFlowPage(
+      client,
+      FLOW_LANDING_URL,
+      true,
+      services.signal,
+      interactive,
+      !interactive,
+      !interactive,
+    );
+    const extensionWaitMs = interactive ? PROFILE_SETUP_WAIT_MS : PROFILE_STATUS_WAIT_MS;
     [extensionBridge] = await Promise.all([
       attachExtensionBridge(client, page.sessionId, {
         signal: services.signal,
@@ -6473,9 +6865,11 @@ async function configureProfile(request, services) {
         profileId: runtime.accountProfile,
         waitMs: extensionWaitMs,
       }),
-      waitForFlowProfile(client, page.sessionId, settings, services.signal, PROFILE_SETUP_WAIT_MS),
+      waitForFlowProfile(client, page.sessionId, settings, services.signal, extensionWaitMs),
     ]);
-    await markProfilePrepared(runtime, runtime.accountProfile, extensionBridge.identity);
+    if (profileAction === "prepare") {
+      await markProfilePrepared(runtime, runtime.accountProfile, extensionBridge.identity);
+    }
     return {
       status: "success",
       values: {
@@ -6874,7 +7268,8 @@ async function executeHandler(request, services) {
         (artifact) => !durableGenerationArtifactIds.has(artifact?.id),
       )
     : [];
-  const launchMinimized = startMinimized && referencePaths.length === 0;
+  const coreManagedInBackground = settings.__contentFlowBrowserSession?.visibility === "background";
+  const launchMinimized = coreManagedInBackground || startMinimized;
   try {
     browserInfo = await launchOrReuseChrome({
       profilePath: profileRuntime.profilePath,
@@ -6901,6 +7296,8 @@ async function executeHandler(request, services) {
       navigation.pinned,
       services.signal,
       false,
+      false,
+      true,
     );
     const sessionId = page.sessionId;
     step("Página do Google Flow anexada ao CDP.");
@@ -6923,7 +7320,7 @@ async function executeHandler(request, services) {
     const credentialsTracker = createCredentialsTracker(client, sessionId, services.signal);
     responseTracker = createBatchResponseTracker(client, sessionId, services.signal);
 
-    if (!launchMinimized) {
+    if (!coreManagedInBackground && !launchMinimized) {
       await showBrowserWindow(client, sessionId, page.targetId);
       step(flowMediaMessage(request?.context?.locale, "browserVisible"));
     }
@@ -6986,10 +7383,7 @@ async function executeHandler(request, services) {
         receiptItemId,
         receiptContext,
       );
-      if (
-        animationReceipt &&
-        (animationReceipt.promptDigest !== promptDigest || !animationReceipt.video)
-      ) {
+      if (animationReceipt && animationReceipt.promptDigest !== promptDigest) {
         throw Object.assign(
           codedError(
             "OUTPUT_VALIDATION_FAILED",
@@ -7000,6 +7394,33 @@ async function executeHandler(request, services) {
       }
       let selectedVideo = animationReceipt?.video;
       if (animationReceipt) generationSubmitted = true;
+      if (animationReceipt && !selectedVideo) {
+        step("Reconciliando a animação já enviada no projeto do Flow...");
+        const candidates = freshVideosSinceBaseline(
+          await projectVideosForReconciliation(client, sessionId),
+          animationReceipt.baselineUrls,
+        );
+        if (candidates.length === 1) {
+          selectedVideo = candidates[0];
+          await saveAnimationReceipt(services, request, receiptItemId, receiptContext, {
+            ...animationReceipt,
+            video: selectedVideo,
+          });
+          step(flowMediaMessage(request.context?.locale, "reconciled", 1));
+        } else {
+          await saveAnimationReceipt(services, request, receiptItemId, receiptContext, {
+            ...animationReceipt,
+            candidates,
+          });
+          throw Object.assign(
+            codedError(
+              "OUTPUT_VALIDATION_FAILED",
+              referenceMessage(request.context?.locale, "animationPending"),
+            ),
+            { externalEffectUncertain: true },
+          );
+        }
+      }
       if (!selectedVideo) {
         step("Iniciando fluxo de animação de imagem no Google Flow...");
         const imageMode = await evaluate(
@@ -7023,6 +7444,7 @@ async function executeHandler(request, services) {
           activeProjectUrl,
           settings,
           step,
+          false,
         );
 
         if (videoPreferences) {
@@ -7048,21 +7470,19 @@ async function executeHandler(request, services) {
               .update(await readFile(selectedReferencePath))
               .digest("hex")
           : null;
-        const selectedFlowMediaId =
-          preparedReferences.get(referenceImages[0]?.id)?.mediaId ||
-          (
-            await recalledMedia(services, selectedReferenceDigest, {
-              projectUrl: activeProjectUrl,
-              accountProfile: profileRuntime.accountProfile,
-            })
-          )?.mediaId;
-        if (!selectedFlowMediaId)
+        const selectedFlowReference =
+          preparedReferences.get(referenceImages[0]?.id) ||
+          (await recalledMedia(services, selectedReferenceDigest, {
+            projectUrl: activeProjectUrl,
+            accountProfile: profileRuntime.accountProfile,
+          }));
+        if (!selectedFlowReference?.mediaId)
           throw codedError(
             "OUTPUT_VALIDATION_FAILED",
             referenceMessage(request.context?.locale, "unavailable"),
           );
         if (videoPreferences.videoReferenceMode === "frames") {
-          await attachSelectedFlowFrame(client, sessionId, selectedFlowMediaId, step);
+          await attachSelectedFlowFrame(client, sessionId, selectedFlowReference, step);
         } else {
           await attachNativeReference(
             client,
@@ -7447,7 +7867,7 @@ async function executeHandler(request, services) {
           step,
         );
       } catch (err) {
-        if (activePreferences.fallbackOnModelLimit) {
+        if (activePreferences.fallbackOnModelLimit && activePreferences.modelKey) {
           const fallbackModelKey = nextImageModelFallback(activePreferences.modelKey);
           if (fallbackModelKey) {
             activePreferences = {
@@ -7535,20 +7955,47 @@ async function executeHandler(request, services) {
     };
     const submissionBaselines = new Map();
     const materializeImageResults = async (task, selectedMedia) => {
+      const namedMedia = [];
+      const releaseNameLookup = await acquireSubmissionLock();
+      try {
+        for (const item of selectedMedia) {
+          const generated = item?.image?.generatedImage;
+          if (typeof generated?.name === "string" && generated.name.trim()) {
+            namedMedia.push(item);
+            continue;
+          }
+          const native = generated?.mediaId
+            ? await findNativeReference(client, sessionId, generated.mediaId).catch(() => null)
+            : null;
+          namedMedia.push(
+            native?.name
+              ? {
+                  ...item,
+                  image: {
+                    ...item.image,
+                    generatedImage: { ...generated, name: native.name },
+                  },
+                }
+              : item,
+          );
+        }
+      } finally {
+        releaseNameLookup();
+      }
       await rememberResult(
         services,
         request,
         task.continuousItemId,
         { projectUrl: activeProjectUrl, accountProfile: profileRuntime.accountProfile },
         task.prompt,
-        selectedMedia,
+        namedMedia,
       );
       const absolutePromptIndex = coreBatchIndex ?? task.index;
       const label = `Prompt ${absolutePromptIndex + 1}/${coreBatchTotal ?? prompts.length}`;
       const results = [];
-      for (let variantIndex = 0; variantIndex < selectedMedia.length; variantIndex += 1) {
+      for (let variantIndex = 0; variantIndex < namedMedia.length; variantIndex += 1) {
         const result = await downloadGeneratedImage(
-          selectedMedia[variantIndex],
+          namedMedia[variantIndex],
           task.prompt,
           absolutePromptIndex + 1,
           variantIndex + 1,
@@ -8348,6 +8795,16 @@ async function executeHandler(request, services) {
         `${failedPrompts.length} prompt(s) não foram concluídos; as imagens já geradas foram preservadas. ${summary}`,
       );
       partialFailure.retryable = failedPrompts.some((item) => item.retryable);
+      if (
+        generationPlan.failures.some(
+          ({ error }) =>
+            error?.externalEffectUncertain === true ||
+            error?.recovery?.externalEffect === "possible" ||
+            error?.code === "COMMAND_OUTCOME_UNKNOWN",
+        )
+      ) {
+        partialFailure.externalEffectUncertain = true;
+      }
       throw partialFailure;
     }
 
@@ -8554,6 +9011,8 @@ export const __test = {
   mediaItemUpdatesForInvocation,
   generationFailureRecovery,
   singleAnimationResult,
+  freshVideosSinceBaseline,
+  projectVideosForReconciliation,
   waitForGeneratedVideosOnPage,
   mediaItemUpdatesForPrompt,
   artifactNamespace,
@@ -8598,6 +9057,7 @@ export const __test = {
   shouldRetryGenerationError,
   pageStateExpression,
   attachFlowPage,
+  attachableNativeReference,
   waitForPageReady,
   maybeCloseBrowser,
   TIMING,

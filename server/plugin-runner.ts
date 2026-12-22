@@ -43,6 +43,7 @@ import {
 } from "./plugin-catalog";
 import {
   BrowserSessionManager,
+  coreBrowserSessionVisibility,
   shouldAutoCloseCoreBrowserSession,
 } from "./browser-session-manager";
 
@@ -377,20 +378,19 @@ export async function executeRegisteredPlugin(
   const realWorkspaceDirectory = realpathSync(workspaceDirectory);
   const realProfileDirectory = profileDirectory ? realpathSync(profileDirectory) : undefined;
   const shouldOpenCoreBrowser = Boolean(
-    realProfileDirectory &&
-    plugin.manifest.browserRuntime?.lifecycle === "core" &&
-    !(request.invocation.mode === "configure" && request.invocation.action === "status"),
+    realProfileDirectory && plugin.manifest.browserRuntime?.lifecycle === "core",
   );
   const coreBrowserSession = shouldOpenCoreBrowser
     ? await browserSessionManager.open({
         profileDirectory: realProfileDirectory!,
         browserBridgeDirectory,
         chromeExecutable: request.settings.chromeExecutable,
-        // Active browser work must run in a normal window. A minimized Chrome can be
-        // throttled or fail to expose the page lifecycle consistently on Windows;
-        // the user preference remains useful for idle/configuration sessions.
-        visible: true,
-        reusable: request.invocation.mode !== "configure",
+        // Routine work stays headed but outside the desktop viewport. Profile setup
+        // remains interactive and is the only path allowed to surface the window.
+        visible: coreBrowserSessionVisibility(request.invocation) === "interactive",
+        reusable: request.invocation.mode !== "configure" || request.invocation.action === "status",
+        recoverUnresponsive:
+          request.invocation.mode === "configure" && request.invocation.action === "status",
         signal: options.signal,
         monitorCorrelation: {
           ...options.monitorCorrelation,
@@ -407,6 +407,7 @@ export async function executeRegisteredPlugin(
           __contentFlowBrowserSession: {
             port: coreBrowserSession.port,
             webSocketDebuggerUrl: coreBrowserSession.webSocketDebuggerUrl,
+            visibility: coreBrowserSession.visibility,
           },
         },
       }
@@ -739,6 +740,11 @@ export async function executeRegisteredPlugin(
         entrypoint: plugin.entrypoint,
         request: workerRequest,
         secrets: authorizedSecrets,
+        optionalServices: [
+          ...(options.onRegisterItems ? ["registerItems"] : []),
+          ...(options.onClaimItems ? ["claimItems"] : []),
+          ...(options.onPublishItemUpdate ? ["publishItemUpdate"] : []),
+        ],
         sandbox: {
           permissions: [...permissions],
           uploadsDirectory,

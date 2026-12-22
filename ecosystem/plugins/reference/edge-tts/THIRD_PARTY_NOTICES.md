@@ -1,5 +1,15 @@
 # Avisos de terceiros
 
+## edge-tts 7.3.1 (versão ativa)
+
+- Projeto: <https://github.com/rany2/edge-tts>
+- Release: 7.3.1
+- Licença: LGPL-3.0; `srt_composer.py` usa MIT
+- Código-fonte redistribuído: `vendor/sources/edge_tts-7.3.1-py3-none-any.whl`
+- SHA-256 do wheel: `2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4`
+
+O código é carregado sem modificações de `vendor/edge-tts-7.3.1`. A licença integral acompanha `vendor/edge-tts-7.3.1/edge_tts-7.3.1.dist-info/licenses/LICENSE`.
+
 ## edge-tts 7.2.8
 
 - Projeto: <https://github.com/rany2/edge-tts>
@@ -7,7 +17,7 @@
 - Licença: LGPL-3.0; `srt_composer.py` usa MIT
 - Código-fonte redistribuído: `vendor/sources/edge_tts-7.2.8-py3-none-any.whl`
 
-O plugin usa a biblioteca sem modificar seu código. A licença integral acompanha a distribuição em `site-packages/edge_tts-7.2.8.dist-info/licenses/LICENSE`.
+A versão anterior permanece no runtime empacotado, mas não é carregada pelo plugin. Sua licença integral acompanha a distribuição em `site-packages/edge_tts-7.2.8.dist-info/licenses/LICENSE`.
 
 ## Python 3.12.10 embeddable para Windows x64
 

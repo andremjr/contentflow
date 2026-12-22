@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   List,
   ListTree,
+  Play,
   Rows3,
   Table2,
   Tags,
@@ -27,6 +28,7 @@ import type {
   ValueShape,
 } from "@/lib/domain";
 import { contentShape, controlShape, recordShape } from "@/lib/data-shape";
+import { StoryboardPlayer } from "@/components/storyboard-player";
 
 export type PresentationRendererProps = {
   shape: ValueShape;
@@ -203,6 +205,15 @@ const definitions: PresentationRendererDefinition[] = [
         url: "",
       },
     },
+  },
+  {
+    id: "storyboard-player",
+    label: "Prévia animada do storyboard",
+    description: "Cenas sincronizadas com a narração, reproduzidas na tela.",
+    group: "Mídia",
+    icon: Play,
+    Renderer: StoryboardPlayer,
+    preview: { shape: contentShape("text"), value: "" },
   },
   {
     id: "decision",

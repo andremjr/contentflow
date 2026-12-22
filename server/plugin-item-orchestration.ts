@@ -3,6 +3,7 @@ import type {
   PluginClaimedWorkItem,
   PluginCapability,
   PluginExecutionRequest,
+  PluginFieldContract,
   PluginInvocation,
   PluginWorkItemUpdate,
   PluginWorkItemUpdateReceipt,
@@ -16,6 +17,57 @@ import type {
 } from "../src/lib/domain";
 import type { PersistentPluginJob } from "./plugin-job-store";
 import { workUnitAttemptIdFor } from "../src/lib/work-units";
+
+export function accumulateAuxiliaryManyOutputs(
+  previous: Record<string, RuntimeValue>,
+  current: Record<string, RuntimeValue>,
+  contracts: PluginFieldContract[],
+  primaryKey?: string,
+  combinedKey?: string,
+) {
+  const accumulated = { ...previous, ...current };
+  for (const field of contracts) {
+    if (field.key === primaryKey || field.key === combinedKey || field.shape.cardinality !== "many")
+      continue;
+    const incoming = current[field.key];
+    const prior = previous[field.key];
+    if (Array.isArray(incoming)) {
+      accumulated[field.key] = [
+        ...(Array.isArray(prior) ? prior : []),
+        ...incoming,
+      ] as RuntimeValue;
+    }
+  }
+  return accumulated;
+}
+
+export function replaceSelectedAuxiliaryManyOutputs(
+  previous: Record<string, RuntimeValue>,
+  incoming: Record<string, RuntimeValue>,
+  contracts: PluginFieldContract[],
+  selectedIndex: number,
+  itemCount: number,
+  primaryKey?: string,
+) {
+  const next = { ...incoming };
+  if (primaryKey) delete next[primaryKey];
+  for (const field of contracts) {
+    if (field.key === primaryKey || field.shape.cardinality !== "many") continue;
+    const prior = previous[field.key];
+    const replacement = incoming[field.key];
+    if (
+      Array.isArray(prior) &&
+      prior.length === itemCount &&
+      Array.isArray(replacement) &&
+      replacement.length === 1
+    ) {
+      next[field.key] = prior.map((value, index) =>
+        index === selectedIndex ? structuredClone(replacement[0]) : value,
+      ) as RuntimeValue;
+    }
+  }
+  return next;
+}
 
 export function supportsIncrementalItemCorrelation(capability: PluginCapability) {
   return Boolean(capability.execution.itemOrchestration);
@@ -251,10 +303,19 @@ export function selectedItemOrchestration(
   }
   const selectedIndex = previous.workItems.findIndex((item) => item.id === selectedItemId);
   if (selectedIndex < 0 || previous.workItems.length !== fresh.items.length) return undefined;
+  if (
+    previous.workItems.some(
+      (item, index) =>
+        index !== selectedIndex &&
+        JSON.stringify(item.input) !== JSON.stringify(fresh.items[index]),
+    )
+  )
+    return undefined;
   const workItems = previous.workItems.map((item, index) =>
     index === selectedIndex
       ? {
           ...structuredClone(item),
+          input: structuredClone(fresh.items[index]),
           status: "pending" as const,
           attempt: item.attempt + 1,
           error: undefined,
@@ -286,19 +347,21 @@ export function selectedItemOrchestrationFromItems(
   const fresh = declaredItemOrchestration(capability, request);
   if (!fresh || !previousItems?.length || previousItems.length !== fresh.items.length)
     return undefined;
-  if (
-    previousItems.some(
-      (item, index) => JSON.stringify(item.input) !== JSON.stringify(fresh.items[index]),
-    )
-  ) {
-    return undefined;
-  }
   const selectedIndex = previousItems.findIndex((item) => item.id === selectedItemId);
   if (selectedIndex < 0) return undefined;
+  if (
+    previousItems.some(
+      (item, index) =>
+        index !== selectedIndex &&
+        JSON.stringify(item.input) !== JSON.stringify(fresh.items[index]),
+    )
+  )
+    return undefined;
   const workItems = previousItems.map((item, index) =>
     index === selectedIndex
       ? {
           ...structuredClone(item),
+          input: structuredClone(fresh.items[index]),
           status: "pending" as const,
           attempt: item.attempt + 1,
           error: undefined,

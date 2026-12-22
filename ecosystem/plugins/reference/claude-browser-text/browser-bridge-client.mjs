@@ -109,6 +109,7 @@ export async function attachContentFlowBridge({
   const attachWorkerSession = async (timeoutMs = waitMs) => {
     const deadline = Date.now() + timeoutMs;
     const rejectedTargets = new Set();
+    let incompatibleBridgeFound = false;
     let nextDiscoveryAt = 0;
     while (Date.now() < deadline) {
       if (signal?.aborted) throw codedError("CANCELLED", "Execução cancelada.");
@@ -154,7 +155,11 @@ export async function attachContentFlowBridge({
             };
           }
           if (candidateIdentity?.bridgeId === BRIDGE_ID) {
-            throw codedError("BRIDGE_INCOMPATIBLE", "A extensão instalada é incompatível.");
+            // A profile can temporarily contain an older unpacked Bridge beside
+            // the stable Bridge loaded by the Core. Reject this worker, but keep
+            // discovering candidates before declaring the whole profile
+            // incompatible.
+            incompatibleBridgeFound = true;
           }
         } catch (error) {
           if (!isMissingCdpSession(error)) throw error;
@@ -167,10 +172,12 @@ export async function attachContentFlowBridge({
       }
       await delay(250, signal);
     }
-    throw codedError(
-      "BRIDGE_MISSING",
-      "A ContentFlow Browser Bridge não está instalada neste perfil do Chrome. Abra chrome://extensions, ative o modo do desenvolvedor, use Carregar sem compactação na pasta contentflow-browser-bridge e recarregue a extensão. O plugin não continuará usando teclado ou mouse como alternativa.",
-    );
+    throw incompatibleBridgeFound
+      ? codedError("BRIDGE_INCOMPATIBLE", "A extensão instalada é incompatível.")
+      : codedError(
+          "BRIDGE_MISSING",
+          "A ContentFlow Browser Bridge não está instalada neste perfil do Chrome. Abra chrome://extensions, ative o modo do desenvolvedor, use Carregar sem compactação na pasta contentflow-browser-bridge e recarregue a extensão. O plugin não continuará usando teclado ou mouse como alternativa.",
+        );
   };
 
   ({ target: workerTarget, sessionId: workerSessionId, identity } = await attachWorkerSession());

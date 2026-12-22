@@ -56,6 +56,7 @@ async function main() {
     }
   })();
   const permissions = new Set(envelope.sandbox.permissions);
+  const optionalServices = new Set(envelope.optionalServices ?? []);
   const denyLinkCreation = () => {
     throw new Error("Criação de links de filesystem não é permitida no sandbox do plugin.");
   };
@@ -146,46 +147,58 @@ async function main() {
         `${PARTIAL_PREFIX}${JSON.stringify({ sequence: ++partialSequence, update })}\n`,
       );
     },
-    registerItems: async (parentItemId, plannedItems) => {
-      const requestId = `register-items:${++partialSequence}`;
-      return new Promise((resolve, reject) => {
-        pendingServices.set(requestId, { resolve, reject });
-        process.stdout.write(
-          `${SERVICE_PREFIX}${JSON.stringify({
-            requestId,
-            method: "registerItems",
-            parentItemId,
-            plannedItems,
-          })}\n`,
-        );
-      });
-    },
-    claimItems: async (limit) => {
-      const requestId = `claim-items:${++partialSequence}`;
-      return new Promise((resolve, reject) => {
-        pendingServices.set(requestId, { resolve, reject });
-        process.stdout.write(
-          `${SERVICE_PREFIX}${JSON.stringify({
-            requestId,
-            method: "claimItems",
-            limit,
-          })}\n`,
-        );
-      });
-    },
-    publishItemUpdate: async (update) => {
-      const requestId = `publish-item-update:${++partialSequence}`;
-      return new Promise((resolve, reject) => {
-        pendingServices.set(requestId, { resolve, reject });
-        process.stdout.write(
-          `${SERVICE_PREFIX}${JSON.stringify({
-            requestId,
-            method: "publishItemUpdate",
-            update,
-          })}\n`,
-        );
-      });
-    },
+    ...(optionalServices.has("registerItems")
+      ? {
+          registerItems: async (parentItemId, plannedItems) => {
+            const requestId = `register-items:${++partialSequence}`;
+            return new Promise((resolve, reject) => {
+              pendingServices.set(requestId, { resolve, reject });
+              process.stdout.write(
+                `${SERVICE_PREFIX}${JSON.stringify({
+                  requestId,
+                  method: "registerItems",
+                  parentItemId,
+                  plannedItems,
+                })}\n`,
+              );
+            });
+          },
+        }
+      : {}),
+    ...(optionalServices.has("claimItems")
+      ? {
+          claimItems: async (limit) => {
+            const requestId = `claim-items:${++partialSequence}`;
+            return new Promise((resolve, reject) => {
+              pendingServices.set(requestId, { resolve, reject });
+              process.stdout.write(
+                `${SERVICE_PREFIX}${JSON.stringify({
+                  requestId,
+                  method: "claimItems",
+                  limit,
+                })}\n`,
+              );
+            });
+          },
+        }
+      : {}),
+    ...(optionalServices.has("publishItemUpdate")
+      ? {
+          publishItemUpdate: async (update) => {
+            const requestId = `publish-item-update:${++partialSequence}`;
+            return new Promise((resolve, reject) => {
+              pendingServices.set(requestId, { resolve, reject });
+              process.stdout.write(
+                `${SERVICE_PREFIX}${JSON.stringify({
+                  requestId,
+                  method: "publishItemUpdate",
+                  update,
+                })}\n`,
+              );
+            });
+          },
+        }
+      : {}),
   };
   const response = await execute(envelope.request, services);
   input.close();

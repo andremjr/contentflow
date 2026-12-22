@@ -4,7 +4,19 @@
   "title": "ContentFlow Plugin API v2",
   "type": "object",
   "additionalProperties": false,
-  "required": ["apiVersion", "id", "name", "version", "description", "author", "license", "runtime", "entrypoint", "permissions", "capabilities"],
+  "required": [
+    "apiVersion",
+    "id",
+    "name",
+    "version",
+    "description",
+    "author",
+    "license",
+    "runtime",
+    "entrypoint",
+    "permissions",
+    "capabilities"
+  ],
   "properties": {
     "$schema": { "type": "string" },
     "apiVersion": { "const": "2" },
@@ -28,7 +40,9 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["network", "filesystem:read", "filesystem:write", "process", "worker", "native"] }
+      "items": {
+        "enum": ["network", "filesystem:read", "filesystem:write", "process", "worker", "native"]
+      }
     },
     "networkHosts": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
     "secretKeys": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
@@ -76,12 +90,25 @@
       "required": ["kind", "control", "cardinality"],
       "properties": {
         "kind": { "const": "control" },
-        "control": { "enum": ["identifier", "number", "boolean", "selection", "datetime", "url", "approval", "thumbnail_layout"] },
+        "control": {
+          "enum": [
+            "identifier",
+            "number",
+            "boolean",
+            "selection",
+            "datetime",
+            "url",
+            "approval",
+            "thumbnail_layout"
+          ]
+        },
         "cardinality": { "$ref": "#/$defs/cardinality" },
         "options": { "type": "array", "items": { "type": "string" } }
       }
     },
-    "atomicShape": { "oneOf": [{ "$ref": "#/$defs/contentShape" }, { "$ref": "#/$defs/controlShape" }] },
+    "atomicShape": {
+      "oneOf": [{ "$ref": "#/$defs/contentShape" }, { "$ref": "#/$defs/controlShape" }]
+    },
     "recordField": {
       "type": "object",
       "additionalProperties": false,
@@ -116,7 +143,23 @@
       "additionalProperties": false,
       "required": ["renderer"],
       "properties": {
-        "renderer": { "enum": ["auto", "text-short", "text-long", "list", "tags", "table", "cards", "file-list", "image-gallery", "audio-player", "video-player", "decision"] }
+        "renderer": {
+          "enum": [
+            "auto",
+            "text-short",
+            "text-long",
+            "list",
+            "tags",
+            "table",
+            "cards",
+            "file-list",
+            "image-gallery",
+            "audio-player",
+            "video-player",
+            "storyboard-player",
+            "decision"
+          ]
+        }
       }
     },
     "port": {
@@ -135,12 +178,41 @@
     "capability": {
       "type": "object",
       "additionalProperties": true,
-      "required": ["id", "operator", "blockTypes", "inputPorts", "outputPorts", "execution", "sideEffects", "cost", "dataPolicy", "blockConfigSchema", "outputSchema"],
+      "required": [
+        "id",
+        "operator",
+        "blockTypes",
+        "inputPorts",
+        "outputPorts",
+        "execution",
+        "sideEffects",
+        "cost",
+        "dataPolicy",
+        "blockConfigSchema",
+        "outputSchema"
+      ],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "operator": { "enum": ["Humano", "IA", "Código"] },
-        "blockTypes": { "type": "array", "items": { "enum": ["BUSCAR", "ESCOLHER", "CRIAR", "VALIDAR"] } },
-        "processTypes": { "type": "array", "items": { "enum": ["theme", "title", "thumbnail", "script", "narration", "assets", "editing", "publishing"] } },
+        "blockTypes": {
+          "type": "array",
+          "items": { "enum": ["BUSCAR", "ESCOLHER", "CRIAR", "VALIDAR"] }
+        },
+        "processTypes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "theme",
+              "title",
+              "thumbnail",
+              "script",
+              "narration",
+              "assets",
+              "editing",
+              "publishing"
+            ]
+          }
+        },
         "inputPorts": { "type": "array", "items": { "$ref": "#/$defs/port" } },
         "outputPorts": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/port" } },
         "execution": { "type": "object" },

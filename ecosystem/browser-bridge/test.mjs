@@ -14,6 +14,7 @@ export async function testExtensionBridge(source) {
   let focusedText = "";
   let currentTabUrl = "https://flow.google.com/project/project-1";
   let failNextMousePress = false;
+  let failNextDomFocus = false;
   let conditionObserverResult = {
     ok: true,
     matched: true,
@@ -201,6 +202,29 @@ export async function testExtensionBridge(source) {
               attributes: ["type", "file", "accept", "image/png,image/jpeg,image/webp"],
             },
           };
+        }
+        if (method === "DOM.getDocument") return { root: { nodeId: 1 } };
+        if (method === "DOM.querySelectorAll") return { nodeIds: [101, 102] };
+        if (method === "DOM.getBoxModel") {
+          const inset = params.nodeId === 101 ? 0 : -20;
+          return {
+            model: {
+              border: [
+                300 + inset,
+                220 + inset,
+                340 - inset,
+                220 + inset,
+                340 - inset,
+                260 - inset,
+                300 + inset,
+                260 - inset,
+              ],
+            },
+          };
+        }
+        if (method === "DOM.focus" && failNextDomFocus) {
+          failNextDomFocus = false;
+          throw new Error("Element is not focusable");
         }
         if (
           method === "Input.dispatchMouseEvent" &&
@@ -678,6 +702,18 @@ export async function testExtensionBridge(source) {
         : { selectors: ['button[data-testid="send-button"]'] },
   });
   assert.equal((await bridge.dispatch(chatGptCommand(1, "setText"))).ok, true);
+  const focusCallsBeforeFallback = debuggerCalls.length;
+  failNextDomFocus = true;
+  assert.equal((await bridge.dispatch(chatGptCommand(4, "setText"))).ok, true);
+  assert.deepEqual(
+    debuggerCalls
+      .slice(focusCallsBeforeFallback)
+      .filter((entry) => entry.operation === "sendCommand" && entry.method === "DOM.focus")
+      .slice(0, 2)
+      .map((entry) => entry.params.nodeId),
+    [101, 102],
+    "um wrapper não focalizável deve ceder ao próximo editor sob o mesmo ponto",
+  );
   const enterResult = await bridge.dispatch({
     ...chatGptCommand(2, "pressEnter"),
     payload: { selectors: ["#prompt-textarea"] },

@@ -3,6 +3,22 @@ import test from "node:test";
 
 import { translate } from "./app-preferences";
 
+test("storyboard preview controls are localized in three languages", () => {
+  for (const phrase of [
+    "Prévia animada do storyboard",
+    "Cenas sincronizadas com a narração, reproduzidas na tela.",
+    "Prévia do storyboard indisponível.",
+    "Reproduzir prévia",
+    "Pausar prévia",
+    "Posição da prévia",
+    "Cena",
+  ]) {
+    assert.equal(translate(phrase, "pt-BR"), phrase);
+    assert.notEqual(translate(phrase, "en"), phrase);
+    assert.notEqual(translate(phrase, "es"), phrase);
+  }
+});
+
 test("support diagnostics controls and feedback are localized in three languages", () => {
   for (const phrase of [
     "Preferências do aplicativo",

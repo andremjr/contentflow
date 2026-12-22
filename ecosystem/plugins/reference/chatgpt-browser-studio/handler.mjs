@@ -467,6 +467,17 @@ function parseJsonArray(text) {
     const parsed = JSON.parse(stripped);
     return Array.isArray(parsed) ? parsed : undefined;
   } catch {
+    // Uma resposta pode omitir os colchetes externos e trazer objetos JSON
+    // separados por vírgulas. O parse completo evita dividir em vírgulas
+    // internas de campos, listas e esboços de composição.
+    if (stripped.startsWith("{") && stripped.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(`[${stripped}]`);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // Continue com as demais representações aceitas.
+      }
+    }
     const start = stripped.indexOf("[");
     const end = stripped.lastIndexOf("]");
     if (start >= 0 && end > start) {
@@ -504,9 +515,12 @@ function parseJsonArray(text) {
 
 function parseJsonStringArray(text) {
   const parsed = parseJsonArray(text);
-  return parsed?.every((item) => typeof item === "string" && item.trim())
-    ? parsed.map((item) => item.trim())
-    : undefined;
+  if (!parsed?.length) return undefined;
+  if (parsed.every((item) => typeof item === "string" && item.trim()))
+    return parsed.map((item) => item.trim());
+  if (parsed.every((item) => item && typeof item === "object" && !Array.isArray(item)))
+    return parsed.map((item) => JSON.stringify(item));
+  return undefined;
 }
 
 function parseSelectedItemId(text, request) {
@@ -1006,11 +1020,12 @@ class CdpClient {
   }
 }
 
-async function evaluate(client, sessionId, expression) {
+async function evaluate(client, sessionId, expression, timeoutMs = 15000) {
   const response = await client.send(
     "Runtime.evaluate",
     { expression, returnByValue: true, awaitPromise: true, userGesture: true },
     sessionId,
+    timeoutMs,
   );
   if (response.exceptionDetails)
     throw codedError(
@@ -1319,7 +1334,7 @@ function cfAssistantNodes(){return (${collectAssistantResponseNodes.toString()})
 function cfGeneratedImages(){return (${collectGeneratedImages.toString()})(document)}
 function cfResolveComparison(){const body=document.body?.innerText||'';if(!/giving feedback on a new version|qual resposta voc[êe] prefere|dando feedback sobre uma nova vers[ãa]o/i.test(body))return false;const button=[...document.querySelectorAll('button')].find(el=>cfVisible(el)&&/prefer this response|prefiro esta resposta|choose this response|escolher esta resposta/i.test(cfText(el)));if(!button)return false;button.click();return true}
 function cfUserTurnCount(){return (${countUserTurns.toString()})(document)}
-function cfResponseState(){const comparisonResolved=cfResolveComparison(),nodes=cfAssistantNodes(),entries=nodes.map(el=>({text:(el.innerText||el.textContent||'').trim(),links:[...el.querySelectorAll('a[href]')].map(a=>({href:a.href,label:(a.innerText||a.textContent||'').trim()})).filter(x=>/^https:\/\//i.test(x.href))})).filter(x=>x.text);return{texts:entries.map(x=>x.text),entries,stop:cfGenerating(),userTurnCount:cfUserTurnCount(),voiceReady:cfVoiceReady(),completedActionCount:document.querySelectorAll('button[data-testid="copy-turn-action-button"]').length,comparisonResolved,bodyHint:(document.body?.innerText||'').slice(0,6000)}}
+function cfResponseState(){const comparisonResolved=cfResolveComparison(),nodes=cfAssistantNodes(),latest=nodes.at(-1),text=(latest?.innerText||latest?.textContent||'').trim(),links=latest?[...latest.querySelectorAll('a[href]')].map(a=>({href:a.href,label:(a.innerText||a.textContent||'').trim()})).filter(x=>/^https:\/\//i.test(x.href)):[];return{assistantCount:nodes.length,text,links,stop:cfGenerating(),userTurnCount:cfUserTurnCount(),voiceReady:cfVoiceReady(),completedActionCount:document.querySelectorAll('button[data-testid="copy-turn-action-button"]').length,comparisonResolved,bodyHint:(document.body?.innerText||'').slice(0,6000)}}
 `;
 
 export const CHATGPT_SEND_BUTTON_SELECTORS = [
@@ -1855,7 +1870,15 @@ async function clickSend(client, sessionId, bridge, signal, operationKey, submis
 }
 
 async function responseState(client, sessionId) {
-  return await evaluate(client, sessionId, `(() => {${PAGE_HELPERS};return cfResponseState()})()`);
+  // Respostas estruturadas extensas podem manter o renderer ocupado por mais
+  // de 15 s enquanto o ChatGPT atualiza o DOM. A leitura permanece sem efeito
+  // externo e pode aguardar sem provocar um novo envio do prompt.
+  return await evaluate(
+    client,
+    sessionId,
+    `(() => {${PAGE_HELPERS};return cfResponseState()})()`,
+    60_000,
+  );
 }
 async function waitForResponse(
   client,
@@ -1868,12 +1891,28 @@ async function waitForResponse(
   const deadline = Date.now() + timeoutMs;
   let previous = "",
     stable = 0,
-    stableSince = 0;
+    stableSince = 0,
+    consecutiveReadFailures = 0;
   while (Date.now() < deadline) {
     if (signal?.aborted) throw codedError("CANCELLED", "Execução cancelada.");
-    const state = await responseState(client, sessionId),
-      texts = state?.texts ?? [],
-      newest = texts.length > baselineCount ? texts.at(-1) : "";
+    let state;
+    try {
+      state = await responseState(client, sessionId);
+      consecutiveReadFailures = 0;
+    } catch (error) {
+      if (error?.code !== "UPSTREAM_UNAVAILABLE") throw error;
+      consecutiveReadFailures += 1;
+      if (consecutiveReadFailures >= 3) {
+        throw codedError(
+          "COMMAND_OUTCOME_UNKNOWN",
+          "O prompt foi enviado, mas o ChatGPT não respondeu às leituras de reconciliação.",
+          true,
+        );
+      }
+      await sleep(1000 * consecutiveReadFailures, signal);
+      continue;
+    }
+    const newest = (state?.assistantCount ?? 0) > baselineCount ? (state?.text ?? "") : "";
     if (newest && newest === previous) {
       stable += 1;
     } else {
@@ -1896,8 +1935,8 @@ async function waitForResponse(
     if (strongCompletion) {
       await sleep(500, signal);
       const confirmedState = await responseState(client, sessionId);
-      const confirmedTexts = confirmedState?.texts ?? [];
-      const confirmedNewest = confirmedTexts.length > baselineCount ? confirmedTexts.at(-1) : "";
+      const confirmedNewest =
+        (confirmedState?.assistantCount ?? 0) > baselineCount ? (confirmedState?.text ?? "") : "";
       if (
         confirmedNewest === newest &&
         responseHasStrongCompletionSignal({
@@ -1911,7 +1950,7 @@ async function waitForResponse(
         assertProviderResponseSucceeded(confirmedNewest);
         return {
           text: confirmedNewest.trim(),
-          links: confirmedState.entries?.at(-1)?.links ?? [],
+          links: confirmedState.links ?? [],
         };
       }
       previous = confirmedNewest;
@@ -1926,13 +1965,13 @@ async function waitForResponse(
     if (phase === "completed" && Date.now() - stableSince >= 12_000) {
       await sleep(5_000, signal);
       const confirmedState = await responseState(client, sessionId);
-      const confirmedTexts = confirmedState?.texts ?? [];
-      const confirmedNewest = confirmedTexts.length > baselineCount ? confirmedTexts.at(-1) : "";
+      const confirmedNewest =
+        (confirmedState?.assistantCount ?? 0) > baselineCount ? (confirmedState?.text ?? "") : "";
       if (confirmedNewest === newest && !confirmedState?.stop) {
         assertProviderResponseSucceeded(confirmedNewest);
         return {
           text: confirmedNewest.trim(),
-          links: confirmedState.entries?.at(-1)?.links ?? [],
+          links: confirmedState.links ?? [],
         };
       }
       previous = confirmedNewest;
@@ -1952,7 +1991,7 @@ async function waitForResponse(
 
 async function generatePart(client, sessionId, bridge, prompt, settings, signal, operationKey) {
   const before = await responseState(client, sessionId),
-    baseline = before?.texts?.length ?? 0,
+    baseline = before?.assistantCount ?? 0,
     baselineCompletedActionCount = before?.completedActionCount ?? 0,
     baselineUserTurnCount = before?.userTurnCount ?? 0;
   await setPrompt(bridge, prompt, `prompt:${operationKey}`);
@@ -1989,7 +2028,7 @@ async function generateImagePart(
   await setPrompt(bridge, prompt, `image-prompt:${operationKey}`);
   await clickSend(client, sessionId, bridge, signal, `image-send:${operationKey}`, {
     baselineUserTurnCount: before?.userTurnCount ?? 0,
-    baselineAssistantTurnCount: before?.texts?.length ?? 0,
+    baselineAssistantTurnCount: before?.assistantCount ?? 0,
   });
   const deadline =
     Date.now() + clampInteger(settings?.responseTimeoutSeconds, 1200, 30, 3600) * 1000;
@@ -2427,7 +2466,19 @@ async function executeHandler(request, services) {
       profileName = profileRuntime.name,
       profilePath = profileRuntime.profilePath,
       port = profileRuntime.port;
-    const primaryAttachments = await resolveAttachments(request, services);
+    let primaryAttachments = await resolveAttachments(request, services);
+    if (capabilityId === "generate-text-in-browser") {
+      const inline = primaryAttachments.filter(
+        (item) => /\.(?:srt|txt|md)$/i.test(item.name) && item.size <= 32_000,
+      );
+      if (inline.length) {
+        const documents = await Promise.all(
+          inline.map(async (item) => `Arquivo ${item.name}:\n${await readFile(item.path, "utf8")}`),
+        );
+        parts[0] = `${parts[0]}\n\n${documents.join("\n\n")}`;
+        primaryAttachments = primaryAttachments.filter((item) => !inline.includes(item));
+      }
+    }
     const excludedImageHashes = await imageActionBaselineHashes(request, services);
     assertDedicatedProfilePath(profilePath, settings.allowExistingChromeProfile === true);
     if (!(await profileIsPrepared(profileRuntime, profileName))) {
@@ -2523,7 +2574,7 @@ async function executeHandler(request, services) {
             );
           } else {
             const before = await responseState(client, sessionId);
-            const baseline = before?.texts?.length ?? 0;
+            const baseline = before?.assistantCount ?? 0;
             const baselineCompletedActionCount = before?.completedActionCount ?? 0;
             const targetUrl = await evaluate(client, sessionId, "location.href");
             await detachChatGptPage(client, sessionId);
@@ -2776,6 +2827,7 @@ export const __test = {
   voiceControlIsReady,
   responseHasStrongCompletionSignal,
   promptSubmissionConfirmed,
+  waitForResponse,
   classifyProviderResponseFailure,
   summarizeBlock,
   responsePhase,

@@ -4,6 +4,7 @@ import test from "node:test";
 import type { ChildProcess } from "node:child_process";
 import {
   BrowserSessionManager,
+  coreBrowserSessionVisibility,
   shouldAutoCloseCoreBrowserSession,
 } from "./browser-session-manager";
 
@@ -37,6 +38,7 @@ test("abre uma única sessão com a porta reservada e devolve somente o endpoint
       launches.push({ executable, args: [...args] });
       return child;
     }) as never,
+    setWindowVisibility: async () => true,
     startupTimeoutMs: 1_000,
     pollIntervalMs: 1,
   });
@@ -54,7 +56,16 @@ test("abre uma única sessão com a porta reservada e devolve somente o endpoint
   assert.ok(launches[0]!.args.includes("--remote-debugging-port=45678"));
   assert.ok(launches[0]!.args.includes("--user-data-dir=C:\\contentflow-test-profile"));
   assert.ok(launches[0]!.args.includes("--load-extension=C:\\contentflow-browser-bridge"));
-  assert.ok(launches[0]!.args.includes("--start-minimized"));
+  assert.ok(launches[0]!.args.includes("--renderer-process-limit=2"));
+  assert.ok(launches[0]!.args.includes("--process-per-site"));
+  assert.ok(launches[0]!.args.includes("--disable-background-networking"));
+  assert.ok(launches[0]!.args.includes("--disable-sync"));
+  assert.equal(session.visibility, "background");
+  assert.ok(launches[0]!.args.includes("--window-position=9999,9999"));
+  assert.ok(launches[0]!.args.includes("--window-size=1366,850"));
+  assert.equal(launches[0]!.args.includes("--headless=new"), false);
+  assert.equal(launches[0]!.args.includes("--start-minimized"), false);
+  assert.equal(launches[0]!.args.includes("about:blank"), false);
 });
 
 test("permite a inicialização fria da Bridge sem reduzir o polling", () => {
@@ -103,6 +114,7 @@ test("failed graceful shutdown preserves Chrome instead of forcibly terminating 
   const result = await manager.close({
     port: 45680,
     webSocketDebuggerUrl: "ws://127.0.0.1:45680/devtools/browser/test",
+    visibility: "background",
     child,
   });
 
@@ -111,10 +123,22 @@ test("failed graceful shutdown preserves Chrome instead of forcibly terminating 
   assert.equal(child.killed, false);
 });
 
-test("configuração de perfil deixa o fechamento do navegador com o usuário", () => {
+test("preparação fica com o usuário e status oculto volta ao pool do Core", () => {
   assert.equal(shouldAutoCloseCoreBrowserSession({ mode: "configure", action: "prepare" }), false);
-  assert.equal(shouldAutoCloseCoreBrowserSession({ mode: "configure", action: "status" }), false);
+  assert.equal(shouldAutoCloseCoreBrowserSession({ mode: "configure", action: "status" }), true);
   assert.equal(shouldAutoCloseCoreBrowserSession({ mode: "start" }), true);
+});
+
+test("execução rotineira fica fora de tela e configuração continua interativa", () => {
+  assert.equal(coreBrowserSessionVisibility({ mode: "start" }), "background");
+  assert.equal(
+    coreBrowserSessionVisibility({ mode: "configure", action: "prepare" }),
+    "interactive",
+  );
+  assert.equal(
+    coreBrowserSessionVisibility({ mode: "configure", action: "status" }),
+    "interactive",
+  );
 });
 
 function poolFixture(overrides = {}) {
@@ -137,6 +161,7 @@ function poolFixture(overrides = {}) {
       children.get(Number(new URL(url).port))?.kill();
       return true;
     },
+    setWindowVisibility: async () => true,
     ...overrides,
   });
   const open = (profileDirectory: string) =>
@@ -157,8 +182,65 @@ test("reuses an idle physical profile and rejects a second active acquisition", 
   }
 });
 
+test("moves a retained interactive window offscreen before routine work", async () => {
+  const visibilityChanges: string[] = [];
+  const f = poolFixture({
+    setWindowVisibility: async (_url: string, visibility: string) => {
+      visibilityChanges.push(visibility);
+      return true;
+    },
+  });
+  try {
+    const interactive = await f.manager.open({
+      profileDirectory: "profile-visibility",
+      chromeExecutable: process.execPath,
+      visible: true,
+    });
+    await f.manager.release(interactive);
+    const background = await f.manager.open({
+      profileDirectory: "profile-visibility",
+      chromeExecutable: process.execPath,
+      visible: false,
+    });
+    assert.equal(background, interactive);
+    assert.equal(background.visibility, "background");
+    assert.deepEqual(visibilityChanges, ["interactive", "background"]);
+  } finally {
+    await f.manager.dispose();
+  }
+});
+
+test("brings a retained background browser onscreen for profile preparation", async () => {
+  const visibilityChanges: string[] = [];
+  const f = poolFixture({
+    setWindowVisibility: async (_url: string, visibility: string) => {
+      visibilityChanges.push(visibility);
+      return true;
+    },
+  });
+  try {
+    const background = await f.manager.open({
+      profileDirectory: "profile-login",
+      chromeExecutable: process.execPath,
+      visible: false,
+    });
+    await f.manager.release(background);
+    const interactive = await f.manager.open({
+      profileDirectory: "profile-login",
+      chromeExecutable: process.execPath,
+      visible: true,
+      reusable: false,
+    });
+    assert.equal(interactive, background);
+    assert.equal(interactive.visibility, "interactive");
+    assert.deepEqual(visibilityChanges, ["background", "interactive"]);
+  } finally {
+    await f.manager.dispose();
+  }
+});
+
 test("evicts the oldest idle session but never an active profile", async () => {
-  const f = poolFixture();
+  const f = poolFixture({ maxRetainedSessions: 2 });
   try {
     const active = await f.open("profile-active");
     const oldest = await f.open("profile-oldest");
@@ -168,6 +250,22 @@ test("evicts the oldest idle session but never an active profile", async () => {
     assert.equal(oldest.child.exitCode, 0);
     assert.equal(active.child.exitCode, null);
     assert.equal(recent.child.exitCode, null);
+  } finally {
+    await f.manager.dispose();
+  }
+});
+
+test("default pool retains five selected profiles until their idle timeout", async () => {
+  const f = poolFixture();
+  try {
+    const sessions = [];
+    for (let index = 0; index < 5; index += 1) {
+      const session = await f.open(`profile-${index}`);
+      sessions.push(session);
+      await f.manager.release(session);
+    }
+    assert.equal(f.launches(), 5);
+    assert.ok(sessions.every((session) => session.child.exitCode === null));
   } finally {
     await f.manager.dispose();
   }
@@ -231,6 +329,30 @@ test("a transient probe failure never closes or replaces a retained physical pro
     assert.equal(f.launches(), 1);
     responsive = true;
     assert.equal(await f.open("profile"), first);
+  } finally {
+    await f.manager.dispose();
+  }
+});
+
+test("status preflight recycles an unresponsive retained browser before effects", async () => {
+  let failFirstPort = false;
+  const f = poolFixture({
+    browserVersion: async (port: number) =>
+      failFirstPort && port === 47000 ? undefined : `ws://localhost:${port}`,
+  });
+  try {
+    const first = await f.open("profile");
+    await f.manager.release(first);
+    failFirstPort = true;
+    const recovered = await f.manager.open({
+      profileDirectory: "profile",
+      chromeExecutable: process.execPath,
+      recoverUnresponsive: true,
+    });
+    assert.equal(first.child.exitCode, 0);
+    assert.notEqual(recovered, first);
+    assert.equal(recovered.port, 47001);
+    assert.equal(f.launches(), 2);
   } finally {
     await f.manager.dispose();
   }

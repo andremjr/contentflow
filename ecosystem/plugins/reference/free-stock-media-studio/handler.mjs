@@ -1480,6 +1480,7 @@ function extensionFor(mimeType, mediaType) {
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
+    "image/tiff": ".tif",
     "video/mp4": ".mp4",
     "video/webm": ".webm",
     "video/quicktime": ".mov",
@@ -1495,6 +1496,11 @@ function detectMime(bytes) {
   if (bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP")
     return "image/webp";
   if (bytes.subarray(0, 3).toString() === "GIF") return "image/gif";
+  if (
+    bytes.subarray(0, 4).equals(Buffer.from([0x49, 0x49, 0x2a, 0x00])) ||
+    bytes.subarray(0, 4).equals(Buffer.from([0x4d, 0x4d, 0x00, 0x2a]))
+  )
+    return "image/tiff";
   if (bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return "video/webm";
   if (bytes.subarray(0, 4).toString() === "OggS") return "video/ogg";
   if (bytes.subarray(4, 8).toString() === "ftyp")
@@ -1612,7 +1618,7 @@ async function downloadToArtifact(url, expectedType, maximumBytes, request, serv
       await assertPublicUrl(currentUrl, services, request.context?.locale);
       response = await fetch(currentUrl, {
         redirect: "manual",
-        signal: combinedSignal(services.signal, requestTimeout(request)),
+        signal: combinedSignal(services.signal, Math.max(requestTimeout(request), 120000)),
       });
       if (![301, 302, 303, 307, 308].includes(response.status)) break;
       const location = response.headers.get("location");
@@ -1805,27 +1811,35 @@ async function downloadSelected(request, services) {
       false,
     );
   } catch (error) {
-    await services.publishPartial?.({
-      values: {},
-      itemUpdates: [
-        {
-          key: cleanText(request.batch?.itemId || asset.brief_id || asset.asset_id, 200),
-          outputPort: "assets",
-          state: "failed",
-          input: asset,
-          errorCode: cleanText(error?.code || "INTERNAL_ERROR", 100),
-          retryable: error?.retryable === true,
-        },
-      ],
-      progress: request.batch?.total
-        ? Math.min(1, Number(request.batch.index || 0) / Number(request.batch.total))
-        : 0,
-    });
+    if (error?.retryable !== true) {
+      await services.publishPartial?.({
+        values: {},
+        itemUpdates: [
+          {
+            key: cleanText(request.batch?.itemId || asset.brief_id || asset.asset_id, 200),
+            outputPort: "assets",
+            state: "failed",
+            input: asset,
+            errorCode: cleanText(error?.code || "INTERNAL_ERROR", 100),
+            retryable: false,
+          },
+        ],
+        progress: request.batch?.total
+          ? Math.min(1, Number(request.batch.index || 0) / Number(request.batch.total))
+          : 0,
+      });
+    }
     throw error;
   }
   const artifact = result.values[asset.media_type];
   const materialized = {
-    ...artifact,
+    file: artifact,
+    file_id: artifact.id,
+    file_name: artifact.name,
+    file_url: artifact.url,
+    mime_type: artifact.mimeType,
+    file_size: artifact.size,
+    sha256: artifact.sha256,
     asset_id: cleanText(asset.asset_id, 200),
     external_id: cleanText(asset.external_id, 200),
     brief_id: cleanText(asset.brief_id, 120),
@@ -1841,7 +1855,7 @@ async function downloadSelected(request, services) {
     license_url: cleanText(asset.license_url, 2000),
   };
   await services.publishPartial?.({
-    values: { assets: [materialized] },
+    values: { assets: materialized },
     artifacts: result.artifacts,
     itemUpdates: [
       {
@@ -1851,6 +1865,13 @@ async function downloadSelected(request, services) {
         input: asset,
         value: materialized,
       },
+      {
+        key: cleanText(request.batch?.itemId || asset.brief_id || asset.asset_id, 200),
+        outputPort: asset.media_type === "image" ? "images" : "videos",
+        state: "completed",
+        input: asset,
+        value: artifact,
+      },
     ],
     progress: request.batch?.total
       ? Math.min(1, (Number(request.batch.index || 0) + 1) / Number(request.batch.total))
@@ -1858,7 +1879,7 @@ async function downloadSelected(request, services) {
   });
   return {
     ...result,
-    values: { assets: [materialized] },
+    values: { assets: materialized },
   };
 }
 

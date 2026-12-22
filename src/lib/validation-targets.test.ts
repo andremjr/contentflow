@@ -67,6 +67,28 @@ function method(blocks: ActionBlock[]): ProcessMethod {
   return { contractVersion: 3, name: "Explicit validation", processType: "theme", blocks };
 }
 
+test("open plugin records may omit fields until the Method binds a concrete schema", () => {
+  const block = createBlock("plugin-output", 0);
+  block.operator = "Código";
+  block.plugin = {
+    pluginId: "free-stock-media-studio",
+    capabilityId: "search-stock-assets",
+    connectionRequired: false,
+    configuration: {},
+  };
+  block.outputs = [
+    {
+      id: "plugin-output-assets",
+      label: "Sugestões de assets por trecho",
+      key: "selected_assets",
+      shape: { kind: "record", cardinality: "many", fields: [], open: true },
+      required: true,
+    },
+  ];
+
+  assert.equal(getMethodConfigurationIssue(method([block])), undefined);
+});
+
 test("explicit target remains authoritative when another block is immediately before VALIDAR", () => {
   const blocks = [createBlock("a", 0), createBlock("b", 1), validateBlock("review", 2, "a")];
   const normalized = normalizeMethodBlocks(blocks, "theme");

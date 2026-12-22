@@ -207,6 +207,88 @@ test("cliente novo rejeita Bridge antiga antes de conectar ou produzir efeito", 
   assert.equal(dispatchCalls, 0);
 });
 
+test("cliente ignora uma Bridge antiga quando a Bridge atual também está ativa", async () => {
+  const { attachContentFlowBridge } =
+    await import("../ecosystem/plugins/reference/gemini-browser-studio/browser-bridge-client.mjs");
+  const capabilities = [
+    "idempotent-replay.v1",
+    "lifecycle-events.v1",
+    "snapshot.v1",
+    "condition-observer.v1",
+    "reload.v1",
+  ];
+  const identities = {
+    "legacy-session": {
+      bridgeId: "com.contentflow.browser-bridge",
+      protocolVersion: 1,
+      capabilities: [],
+    },
+    "current-session": {
+      bridgeId: "com.contentflow.browser-bridge",
+      protocolVersion: 2,
+      protocol: { min: 2, max: 2 },
+      capabilities,
+    },
+  };
+  const client = {
+    async send(method, params = {}, sessionId) {
+      if (method === "Target.getTargets")
+        return {
+          targetInfos: [
+            {
+              type: "service_worker",
+              targetId: "legacy",
+              url: "chrome-extension://legacy/service-worker.js",
+            },
+            {
+              type: "service_worker",
+              targetId: "current",
+              url: "chrome-extension://current/service-worker.js",
+            },
+          ],
+        };
+      if (method === "Target.attachToTarget") return { sessionId: `${params.targetId}-session` };
+      if (method === "Runtime.enable" || method === "Target.detachFromTarget") return {};
+      if (method === "Runtime.evaluate") {
+        if (String(params.expression).includes("globalThis.contentFlowBridge?.identity"))
+          return { result: { value: identities[sessionId] } };
+        if (String(params.expression).includes("globalThis.contentFlowBridge.connect"))
+          return { result: { value: { ok: true, protocolVersion: 2, capabilities } } };
+        if (String(params.expression).includes("bridge.dispatch"))
+          return {
+            result: {
+              value: {
+                ok: true,
+                bridgeId: "com.contentflow.browser-bridge",
+                protocolVersion: 2,
+                capabilities,
+              },
+            },
+          };
+        return {
+          result: {
+            value: { url: "https://gemini.google.com/app", origin: "https://gemini.google.com" },
+          },
+        };
+      }
+      return {};
+    },
+  };
+
+  const bridge = await attachContentFlowBridge({
+    client,
+    pageSessionId: "page-session",
+    pluginId: "local.contentflow.gemini-browser-studio",
+    profileId: "default",
+    request: { executionId: "mixed-bridge-profile" },
+    signal: new AbortController().signal,
+    allowedOrigins: ["https://gemini.google.com"],
+    waitMs: 100,
+  });
+  assert.equal(bridge.identity.protocolVersion, 2);
+  bridge.dispose();
+});
+
 test("diretiva do Core recarrega de forma controlada antes de validar a Bridge", async () => {
   const { attachContentFlowBridge } =
     await import("../ecosystem/plugins/reference/gemini-browser-studio/browser-bridge-client.mjs");

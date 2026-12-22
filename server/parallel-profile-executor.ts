@@ -52,11 +52,115 @@ export type ParallelProfileExecutorDependencies = {
   leaseTtlMs: number;
   leaseHeartbeatMs: number;
   createInvocationId?: () => string;
+  onItemCommitted?: (input: {
+    jobId: string;
+    update: PluginWorkItemUpdate;
+    storedArtifacts: StoredFile[];
+  }) => Promise<void> | void;
 };
 
 function safeLaneReasonCode(value: unknown, fallback = "JOB_FAILED") {
   const normalized = typeof value === "string" ? value.trim().toUpperCase() : "";
   return /^[A-Z0-9_]{1,96}$/.test(normalized) ? normalized : fallback;
+}
+
+async function preflightParallelProfiles(input: {
+  plugin: RegisteredPlugin;
+  job: PersistentPluginJob;
+  timeoutMs: number;
+  secrets: Record<string, string>;
+  workspaceDirectory?: string;
+  signal?: AbortSignal;
+  dependencies: ParallelProfileExecutorDependencies;
+}): Promise<PluginExecutionResponse | undefined> {
+  const configurationKey = input.plugin.manifest.profileSetup?.configurationKey;
+  const lanes = input.job.profileLanePool?.lanes ?? [];
+  if (!configurationKey || !lanes.length) return undefined;
+  const baseRequest = continuousInvocationRequestForJob(input.job, { mode: "start" });
+  // Two cooperative warm-up workers keep the API responsive without turning
+  // the preparation into a five-Chrome startup stampede. As soon as either
+  // worker finishes a profile it advances to the next one; the retained
+  // sessions are then all available to the parallel provider round below.
+  const results = new Array<{
+    lane: ProfileLaneSnapshot;
+    response: PluginExecutionResponse;
+  }>(lanes.length);
+  let nextLaneIndex = 0;
+  const preflightLane = async (lane: ProfileLaneSnapshot, laneIndex: number) => {
+    try {
+      const resolved = input.dependencies.resolveProfile(input.plugin.id, lane.profileId);
+      if (resolved.profile.alias !== lane.alias) {
+        results[laneIndex] = {
+          lane,
+          response: {
+            status: "error",
+            code: "PROFILE_CHANGED",
+            message: "O alias do perfil mudou durante a execução.",
+            retryable: false,
+          },
+        };
+        return;
+      }
+      const request: PluginExecutionRequest = {
+        ...baseRequest,
+        invocation: { mode: "configure", action: "status" },
+        configuration: { ...baseRequest.configuration, [configurationKey]: lane.alias },
+        inputs: {},
+        inputContract: [],
+        outputContract: [],
+        batch: undefined,
+      };
+      const response = await input.dependencies.executePlugin(
+        input.plugin,
+        request,
+        Math.min(input.timeoutMs, 90_000),
+        input.secrets,
+        {
+          workspaceDirectory: input.workspaceDirectory,
+          profileDirectory: resolved.profileDirectory,
+          signal: input.signal,
+        },
+      );
+      results[laneIndex] = { lane, response };
+    } catch (error) {
+      results[laneIndex] = {
+        lane,
+        response: {
+          status: "error",
+          code: safeLaneReasonCode((error as { code?: string })?.code, "PROFILE_PREFLIGHT_FAILED"),
+          message: error instanceof Error ? error.message : "O perfil não passou no preflight.",
+          retryable: false,
+        },
+      };
+    }
+  };
+  const workerCount = Math.min(2, lanes.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const laneIndex = nextLaneIndex;
+        nextLaneIndex += 1;
+        const lane = lanes[laneIndex];
+        if (!lane) return;
+        await preflightLane(lane, laneIndex);
+      }
+    }),
+  );
+  const failed = results.find(
+    ({ response }) => response.status !== "success" || response.values.ready !== true,
+  );
+  if (!failed) return undefined;
+  const response = failed.response;
+  return {
+    status: "error",
+    code: response.status === "error" ? response.code : "PROFILE_NOT_READY",
+    message:
+      response.status === "error"
+        ? `${failed.lane.alias}: ${response.message}`
+        : `O perfil ${failed.lane.alias} não passou no preflight do plugin.`,
+    retryable: false,
+    recovery: { externalEffect: "none", stage: "before_effect" },
+  };
 }
 
 export async function executeParallelProfileLanes(input: {
@@ -74,6 +178,8 @@ export async function executeParallelProfileLanes(input: {
   if (!configurationKey || !input.job.profileLanePool || !input.job.itemOrchestration) {
     throw new Error("O pool multiperfil não possui contrato de perfil e itens completo.");
   }
+  const preflightFailure = await preflightParallelProfiles(input);
+  if (preflightFailure) return { job: input.job, response: preflightFailure };
   const maximumRounds =
     (input.job.itemOrchestration.workItems?.length ?? input.job.itemOrchestration.items.length) +
     input.job.profileLanePool.lanes.length +
@@ -130,7 +236,13 @@ export async function executeParallelProfileLanes(input: {
 
     let acquiredAny = false;
     await Promise.all(
-      planned.map(async (lane: ProfileLaneSnapshot) => {
+      planned.map(async (lane: ProfileLaneSnapshot, laneIndex) => {
+        // Cooperative dispatch avoids a CPU/Bridge burst while keeping the
+        // provider-side generations concurrent. All five lanes are normally
+        // submitted within one second and then remain independently in flight.
+        if (laneIndex > 0) {
+          await new Promise((resolve) => setTimeout(resolve, laneIndex * 250));
+        }
         const ownerId = `${lane.laneId}:round:${round + 1}`;
         const acquired = dependencies.browserProfileLeases.acquire({
           profileId: lane.profileId,
@@ -191,6 +303,11 @@ export async function executeParallelProfileLanes(input: {
                   storedArtifacts,
                 });
                 if (!committed) throw new Error("A unidade não pôde ser persistida pelo núcleo.");
+                await dependencies.onItemCommitted?.({
+                  jobId: latest.id,
+                  update,
+                  storedArtifacts,
+                });
                 return committed.value;
               },
             },

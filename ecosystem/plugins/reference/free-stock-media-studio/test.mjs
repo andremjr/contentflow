@@ -1084,21 +1084,26 @@ test("download em lote materializa somente o vencedor e mantém o vínculo com o
       services(root, {}, { publishPartial: async (update) => partials.push(update) }),
     );
     assert.equal(result.status, "success");
-    assert.equal(result.values.assets.length, 1);
-    assert.equal(result.values.assets[0].brief_id, "scene-03");
-    assert.equal(result.values.assets[0].start_seconds, 8);
-    assert.equal(result.values.assets[0].provider, "pexels");
-    assert.equal(result.values.assets[0].asset_id, "pexels:321");
-    assert.equal(result.values.assets[0].external_id, "321");
-    assert.equal(result.values.assets[0].author, "");
-    assert.equal(result.values.assets[0].sha256, p23SecureDownloads.expectedPngSha256);
+    assert.equal(Array.isArray(result.values.assets), false);
+    assert.equal(result.values.assets.brief_id, "scene-03");
+    assert.equal(result.values.assets.start_seconds, 8);
+    assert.equal(result.values.assets.provider, "pexels");
+    assert.equal(result.values.assets.asset_id, "pexels:321");
+    assert.equal(result.values.assets.external_id, "321");
+    assert.equal(result.values.assets.author, "");
+    assert.equal(result.values.assets.sha256, p23SecureDownloads.expectedPngSha256);
+    assert.equal(result.values.assets.mime_type, "image/png");
+    assert.equal(result.values.assets.file.url, `artifact://${result.values.assets.file.id}`);
+    assert.equal(result.values.assets.file_url, `artifact://${result.values.assets.file.id}`);
     assert.deepEqual(
       partials.flatMap((update) => update.itemUpdates ?? []).map((update) => update.state),
-      ["running", "completed"],
+      ["running", "completed", "completed"],
     );
+    assert.equal(partials.at(-1).itemUpdates[1].outputPort, "images");
     assert.ok(partials.every((update) => update.values && typeof update.values === "object"));
-    assert.equal(partials.at(-1).artifacts[0].id, result.values.assets[0].id);
-    assert.deepEqual(await readFile(join(root, "output", result.values.assets[0].name)), png);
+    assert.equal(Array.isArray(partials.at(-1).values.assets), false);
+    assert.equal(partials.at(-1).artifacts[0].id, result.values.assets.file.id);
+    assert.deepEqual(await readFile(join(root, "output", result.values.assets.file.name)), png);
   } finally {
     globalThis.fetch = originalFetch;
     await rm(root, { recursive: true, force: true });
@@ -1147,8 +1152,47 @@ test("falha de um download em lote publica failed sem artifact remoto", async ()
   }
 });
 
+test("limite temporário mantém o item de lote retomável", async () => {
+  const root = await mkdtemp(join(tmpdir(), "stock-plugin-"));
+  const originalFetch = globalThis.fetch;
+  const partials = [];
+  globalThis.fetch = async () =>
+    new Response("rate limited", {
+      status: 429,
+      headers: { "retry-after": "1" },
+    });
+  try {
+    const result = await execute(
+      {
+        ...baseRequest,
+        capabilityId: "download-selected-stock-assets",
+        batch: { itemId: "brief-item-rate-limited", index: 1, total: 3 },
+        inputs: {
+          selected_assets: {
+            ...stockImageAsset({ asset_id: "pexels:rate-limited" }),
+            brief_id: "scene-rate-limited",
+          },
+        },
+      },
+      services(root, {}, { publishPartial: async (update) => partials.push(update) }),
+    );
+    assert.equal(result.status, "error");
+    assert.equal(result.code, "RATE_LIMIT");
+    assert.equal(result.retryable, true);
+    assert.deepEqual(
+      partials.flatMap((update) => update.itemUpdates ?? []).map((update) => update.state),
+      ["running"],
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("assinaturas de arquivo são validadas", () => {
   assert.equal(__test.validMagic(Buffer.from([0xff, 0xd8, 0xff, 0x00]), "image/jpeg"), true);
+  assert.equal(__test.validMagic(Buffer.from([0x49, 0x49, 0x2a, 0x00]), "image/tiff"), true);
+  assert.equal(__test.validMagic(Buffer.from([0x4d, 0x4d, 0x00, 0x2a]), "image/tiff"), true);
   assert.equal(__test.validMagic(Buffer.from("not an image"), "image/jpeg"), false);
 });
 

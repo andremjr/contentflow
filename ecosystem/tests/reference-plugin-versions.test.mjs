@@ -16,7 +16,7 @@ const expectedVersions = new Map([
   ["codex-skill-runner", "1.0.0"],
   ["edge-tts", "2.0.0"],
   ["elevenlabs", "2.0.0"],
-  ["ffmpeg-image-sequence-video", "2.0.0"],
+  ["ffmpeg-image-sequence-video", "2.1.0"],
   ["free-stock-media-studio", "1.0.0"],
   ["gemini-browser-studio", "2.0.0"],
   ["google-flow-browser-images", "2.0.0"],

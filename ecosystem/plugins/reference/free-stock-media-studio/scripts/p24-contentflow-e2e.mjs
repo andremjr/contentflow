@@ -178,7 +178,8 @@ async function runMethod(locale) {
   if (!Array.isArray(assets) || assets.length !== 1)
     throw new Error(`${locale}: a materialização não produziu exatamente um arquivo.`);
   const asset = assets[0];
-  if (!asset?.sha256 || !asset?.mimeType?.startsWith("image/") || !asset?.url)
+  const file = asset?.file;
+  if (!asset?.sha256 || !file?.mimeType?.startsWith("image/") || !file?.url)
     throw new Error(`${locale}: artifact local sem hash, MIME ou URL gerenciada.`);
   const provenance = download.items?.[0]?.output;
   if (!hasCompleteProvenance(provenance))
@@ -192,9 +193,9 @@ async function runMethod(locale) {
     executionId,
     provider: selected.provider,
     candidateAssetId: selected.asset_id,
-    artifactId: asset.id,
-    mimeType: asset.mimeType,
-    size: asset.size,
+    artifactId: file.id,
+    mimeType: file.mimeType,
+    size: file.size,
     sha256: asset.sha256,
     licenseName: selected.license_name,
     attributionPresent: Boolean(selected.attribution),

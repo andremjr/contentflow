@@ -9,6 +9,7 @@ const CAPABILITY_ID = "text-to-speech";
 const ARTIFACT_ID = "edge-tts-audio";
 const OUTPUT_NAME = "edge-narration.mp3";
 const INPUT_NAME = "edge-tts-input.txt";
+const SEGMENTED_SYNTHESIS = path.join(PLUGIN_ROOT, "segmented_synthesis.py");
 const MAX_TEXT_CHARACTERS = 20_000;
 const MAX_OUTPUT_BYTES = 100 * 1024 * 1024;
 const MAX_LOG_BYTES = 64_000;
@@ -145,8 +146,7 @@ function signed(value, suffix) {
 
 function edgeTtsArgs(inputPath, outputPath, configuration) {
   return [
-    "-m",
-    "edge_tts",
+    SEGMENTED_SYNTHESIS,
     "--file",
     inputPath,
     "--voice",

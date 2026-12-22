@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -58,7 +59,8 @@ test("produz um artifact MP3 usando somente o runtime empacotado", async () => {
   assert.equal(response.values.audio.url, "artifact://edge-tts-audio");
   assert.deepEqual(response.artifacts[0].source, { kind: "path", path: "edge-narration.mp3" });
   assert.match(executable, /vendor[\\/]python[\\/]win32-x64[\\/]python\.exe$/i);
-  assert.deepEqual(receivedArgs.slice(0, 4), ["-m", "edge_tts", "--file", receivedArgs[3]]);
+  assert.match(receivedArgs[0], /segmented_synthesis\.py$/);
+  assert.equal(receivedArgs[1], "--file");
   assert.ok(receivedArgs.includes("en-US-GuyNeural"));
   assert.ok(receivedArgs.includes("--rate=+5%"));
   assert.ok(receivedArgs.includes("--pitch=-2Hz"));
@@ -103,9 +105,32 @@ test("respeita cancelamento antes de iniciar o subprocesso", async () => {
 test("as funções puras produzem argumentos seguros e determinísticos", () => {
   const configuration = internals.validateConfiguration({});
   const args = internals.edgeTtsArgs("C:\\input file.txt", "C:\\output file.mp3", configuration);
-  assert.equal(args[0], "-m");
-  assert.equal(args[1], "edge_tts");
+  assert.match(args[0], /segmented_synthesis\.py$/);
   assert.ok(args.includes("C:\\input file.txt"));
   assert.ok(args.includes("C:\\output file.mp3"));
   assert.ok(!args.some((value) => value.includes("cmd.exe")));
+});
+
+test("segmentação preserva texto e limita bytes de cada chamada", () => {
+  const python = path.join(import.meta.dirname, "vendor", "python", "win32-x64", "python.exe");
+  const script = [
+    "import importlib.util, json, sys",
+    "spec=importlib.util.spec_from_file_location('segmented', sys.argv[1])",
+    "module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)",
+    "text=('A Binance movimentou criptomoedas em várias redes. ' * 35).strip()",
+    "parts=module.split_text(text)",
+    "print(json.dumps({'same': ''.join(parts)==text, 'count': len(parts), 'max': max(len(p.encode('utf-8')) for p in parts)}))",
+  ].join(";");
+  const result = spawnSync(
+    python,
+    ["-c", script, path.join(import.meta.dirname, "segmented_synthesis.py")],
+    {
+      encoding: "utf8",
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.same, true);
+  assert.ok(data.count > 1);
+  assert.ok(data.max <= 700);
 });

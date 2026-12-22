@@ -1321,6 +1321,16 @@ test("exige JSON para saída canônica text/many", () => {
   });
   assert.deepEqual(values, { parts: ["A", "B"] });
   assert.deepEqual(
+    __test.generationResponseValues(
+      '{"id":"scene-1","shapes":[[10,20],[30,40]]},{"id":"scene-2","shapes":[[50,60]]}',
+      [],
+      { outputContract },
+    ),
+    {
+      parts: ['{"id":"scene-1","shapes":[[10,20],[30,40]]}', '{"id":"scene-2","shapes":[[50,60]]}'],
+    },
+  );
+  assert.deepEqual(
     __test.generationResponseValues('Aqui está o JSON:\n["A","B"]\n', [], { outputContract }),
     { parts: ["A", "B"] },
   );
@@ -2077,6 +2087,42 @@ test("aceita apenas sinais fortes associados a uma nova resposta concluída", ()
     __test.responseHasStrongCompletionSignal({ ...completed, completedActionCount: 2 }),
     false,
   );
+});
+
+test("reconcilia a mesma resposta após um stall transitório do renderer", async () => {
+  let calls = 0;
+  const client = {
+    async send(method, params, sessionId, timeoutMs) {
+      assert.equal(method, "Runtime.evaluate");
+      assert.equal(sessionId, "chatgpt-session");
+      assert.equal(timeoutMs, 60_000);
+      assert.match(params.expression, /assistantCount/);
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error("CDP Runtime.evaluate: o Chrome não respondeu no prazo.");
+        error.code = "UPSTREAM_UNAVAILABLE";
+        throw error;
+      }
+      return {
+        result: {
+          value: {
+            assistantCount: 1,
+            text: '[{"id":"scene-001"}]',
+            links: [],
+            stop: false,
+            voiceReady: true,
+            completedActionCount: 1,
+            bodyHint: "",
+          },
+        },
+      };
+    },
+  };
+
+  const result = await __test.waitForResponse(client, "chatgpt-session", 0, 0, 5_000);
+
+  assert.deepEqual(result, { text: '[{"id":"scene-001"}]', links: [] });
+  assert.equal(calls, 3);
 });
 
 test("não aceita mensagens operacionais de interrupção do ChatGPT como conteúdo final", () => {

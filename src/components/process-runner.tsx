@@ -593,13 +593,22 @@ function MethodExecution({
           return (
             <details
               key={blockExecution.blockId}
-              open={[
-                "awaiting_human",
-                "in_progress",
-                "blocked_executor",
-                "failed",
-                "cancelled",
-              ].includes(blockExecution.status)}
+              open={
+                [
+                  "awaiting_human",
+                  "in_progress",
+                  "blocked_executor",
+                  "failed",
+                  "cancelled",
+                ].includes(blockExecution.status) ||
+                (blockExecution.status === "completed" &&
+                  (block.outputs ?? []).some(
+                    (output) =>
+                      output.shape.kind === "content" &&
+                      output.presentation?.renderer === "storyboard-player" &&
+                      blockExecution.values[output.key] !== undefined,
+                  ))
+              }
               className={cn(
                 "group rounded-lg border bg-background/30 transition-colors duration-500",
                 blockExecution.status === "awaiting_human"
@@ -713,7 +722,7 @@ function MethodExecution({
                         shape={output.shape}
                         presentation={output.presentation}
                         value={blockExecution.values[output.key]}
-                        showCharacterCount
+                        showCharacterCount={output.presentation?.renderer !== "storyboard-player"}
                       />
                     ))}
                   </div>
@@ -747,7 +756,12 @@ function ResultValue({
   showCharacterCount?: boolean;
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border/50 bg-card/60 p-3">
+    <div
+      className={cn(
+        "min-w-0 rounded-lg border border-border/50 bg-card/60 p-3",
+        presentation?.renderer === "storyboard-player" && "md:col-span-2",
+      )}
+    >
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           {label}

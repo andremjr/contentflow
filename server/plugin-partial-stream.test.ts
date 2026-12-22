@@ -36,6 +36,98 @@ test("limits a work-item update to the artifacts declared by that update", () =>
   assert.deepEqual(storedArtifactsDeclaredByUpdate([first, second], undefined), []);
 });
 
+test("exposes optional work-item services only when the core enables them", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "contentflow-optional-services-"));
+  const entrypoint = path.join(root, "handler.mjs");
+  await writeFile(
+    entrypoint,
+    `export async function execute(_request, services) {
+      return {
+        status: "success",
+        values: {
+          result: JSON.stringify({
+            registerItems: typeof services.registerItems,
+            claimItems: typeof services.claimItems,
+            publishItemUpdate: typeof services.publishItemUpdate,
+          }),
+        },
+      };
+    }`,
+    "utf8",
+  );
+  const manifest = {
+    id: "optional-services-test",
+    apiVersion: "2",
+    version: "1.0.0",
+    permissions: [],
+    capabilities: [],
+  } as unknown as PluginManifest;
+  const plugin: RegisteredPlugin = {
+    id: manifest.id,
+    source: "local",
+    directory: root,
+    absoluteDirectory: root,
+    entrypoint,
+    manifest,
+    executable: true,
+  };
+  const request = {
+    pluginId: plugin.id,
+    capabilityId: "test",
+    executionId: "execution",
+    blockId: "block",
+    attempt: 1,
+    traceId: "trace",
+    invocation: { mode: "start" },
+    inputs: {},
+    configuration: {},
+    settings: {},
+    inputContract: [],
+    outputContract: [],
+    context: {
+      project: { id: "project", title: "Project" },
+      processType: "assets",
+      blockType: "CRIAR",
+      operator: "IA",
+    },
+  } as unknown as PluginExecutionRequest;
+  try {
+    const unavailable = await executeRegisteredPlugin(plugin, request, 10_000);
+    assert.equal(unavailable.status, "success");
+    assert.deepEqual(
+      JSON.parse(String(unavailable.status === "success" ? unavailable.values.result : "")),
+      {
+        registerItems: "undefined",
+        claimItems: "undefined",
+        publishItemUpdate: "undefined",
+      },
+    );
+
+    const available = await executeRegisteredPlugin(
+      plugin,
+      request,
+      10_000,
+      {},
+      {
+        onRegisterItems: async () => [],
+        onClaimItems: async () => [],
+        onPublishItemUpdate: async (update) => ({ itemId: update.itemId, revision: 1 }),
+      },
+    );
+    assert.equal(available.status, "success");
+    assert.deepEqual(
+      JSON.parse(String(available.status === "success" ? available.values.result : "")),
+      {
+        registerItems: "function",
+        claimItems: "function",
+        publishItemUpdate: "function",
+      },
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("imports and forwards partial plugin snapshots before the final response", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "contentflow-partial-stream-"));
   const entrypoint = path.join(root, "handler.mjs");

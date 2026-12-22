@@ -14,11 +14,7 @@
   },
   "minCoreVersion": "1.3.3",
   "entrypoint": "handler.mjs",
-  "permissions": [
-    "network",
-    "filesystem:read",
-    "filesystem:write"
-  ],
+  "permissions": ["network", "filesystem:read", "filesystem:write"],
   "networkHosts": [
     "api.pexels.com",
     "images.pexels.com",
@@ -37,12 +33,7 @@
     "images-api.nasa.gov",
     "images-assets.nasa.gov"
   ],
-  "secretKeys": [
-    "PEXELS_API_KEY",
-    "PIXABAY_API_KEY",
-    "UNSPLASH_ACCESS_KEY",
-    "COVERR_API_KEY"
-  ],
+  "secretKeys": ["PEXELS_API_KEY", "PIXABAY_API_KEY", "UNSPLASH_ACCESS_KEY", "COVERR_API_KEY"],
   "optionalSecretKeys": [
     "PEXELS_API_KEY",
     "PIXABAY_API_KEY",
@@ -84,14 +75,8 @@
       "name": "Buscar imagens stock",
       "description": "Pesquisa imagens nas fontes disponíveis nesta conexão e devolve candidatos estruturados para validação.",
       "operator": "Código",
-      "blockTypes": [
-        "BUSCAR"
-      ],
-      "processTypes": [
-        "thumbnail",
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["BUSCAR"],
+      "processTypes": ["thumbnail", "assets", "editing"],
       "inputPorts": [
         {
           "key": "query",
@@ -116,6 +101,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "many",
+            "open": true,
             "fields": []
           }
         },
@@ -140,23 +126,14 @@
         "supportsCancellation": true,
         "maxConcurrency": 3
       },
-      "sideEffects": [
-        "external_read"
-      ],
+      "sideEffects": ["external_read"],
       "cost": {
         "model": "free",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Pexels",
-          "Pixabay",
-          "Unsplash",
-          "Openverse",
-          "Wikimedia Commons",
-          "NASA"
-        ]
+        "providers": ["Pexels", "Pixabay", "Unsplash", "Openverse", "Wikimedia Commons", "NASA"]
       },
       "configurationOptions": [
         {
@@ -184,15 +161,10 @@
           },
           "resultLimitMode": {
             "type": "string",
-            "enum": [
-              "provider_max",
-              "custom"
-            ],
+            "enum": ["provider_max", "custom"],
             "visibleWhen": {
               "property": "provider",
-              "values": [
-                "__legacy_pagination__"
-              ]
+              "values": ["__legacy_pagination__"]
             }
           },
           "page": {
@@ -201,9 +173,7 @@
             "maximum": 100,
             "visibleWhen": {
               "property": "provider",
-              "values": [
-                "__legacy_pagination__"
-              ]
+              "values": ["__legacy_pagination__"]
             }
           },
           "orientation": {
@@ -246,9 +216,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "results"
-        ]
+        "required": ["results"]
       }
     },
     {
@@ -256,13 +224,8 @@
       "name": "Buscar vídeos stock",
       "description": "Pesquisa vídeos nas fontes disponíveis nesta conexão e devolve candidatos estruturados para validação.",
       "operator": "Código",
-      "blockTypes": [
-        "BUSCAR"
-      ],
-      "processTypes": [
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["BUSCAR"],
+      "processTypes": ["assets", "editing"],
       "inputPorts": [
         {
           "key": "query",
@@ -287,6 +250,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "many",
+            "open": true,
             "fields": []
           }
         },
@@ -311,22 +275,14 @@
         "supportsCancellation": true,
         "maxConcurrency": 3
       },
-      "sideEffects": [
-        "external_read"
-      ],
+      "sideEffects": ["external_read"],
       "cost": {
         "model": "free",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Pexels",
-          "Pixabay",
-          "Coverr",
-          "Wikimedia Commons",
-          "NASA"
-        ]
+        "providers": ["Pexels", "Pixabay", "Coverr", "Wikimedia Commons", "NASA"]
       },
       "configurationOptions": [
         {
@@ -354,15 +310,10 @@
           },
           "resultLimitMode": {
             "type": "string",
-            "enum": [
-              "provider_max",
-              "custom"
-            ],
+            "enum": ["provider_max", "custom"],
             "visibleWhen": {
               "property": "provider",
-              "values": [
-                "__legacy_pagination__"
-              ]
+              "values": ["__legacy_pagination__"]
             }
           },
           "page": {
@@ -371,9 +322,7 @@
             "maximum": 100,
             "visibleWhen": {
               "property": "provider",
-              "values": [
-                "__legacy_pagination__"
-              ]
+              "values": ["__legacy_pagination__"]
             }
           },
           "orientation": {
@@ -412,22 +361,15 @@
             "type": "array"
           }
         },
-        "required": [
-          "results"
-        ]
+        "required": ["results"]
       }
     },
     {
       "id": "search-stock-by-briefs",
       "operator": "Código",
       "instructionUsage": "not_applicable",
-      "blockTypes": [
-        "BUSCAR"
-      ],
-      "processTypes": [
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["BUSCAR"],
+      "processTypes": ["assets", "editing"],
       "inputPorts": [
         {
           "key": "asset_briefs",
@@ -440,6 +382,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "many",
+            "open": true,
             "fields": []
           }
         }
@@ -456,6 +399,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "many",
+            "open": true,
             "fields": []
           }
         }
@@ -471,9 +415,7 @@
           "mode": "sequential"
         }
       },
-      "sideEffects": [
-        "external_read"
-      ],
+      "sideEffects": ["external_read"],
       "cost": {
         "model": "free",
         "estimateSupported": false
@@ -497,11 +439,7 @@
           "providerStrategy": {
             "type": "string",
             "default": "balanced_fallback",
-            "enum": [
-              "balanced_fallback",
-              "priority_fallback",
-              "all"
-            ],
+            "enum": ["balanced_fallback", "priority_fallback", "all"],
             "description": "balanced_fallback distribui os trechos entre provedores para preservar cotas; priority_fallback mantém uma ordem fixa; all consulta todos os compatíveis."
           },
           "provider": {
@@ -539,12 +477,7 @@
           "mediaPolicy": {
             "type": "string",
             "default": "follow_brief",
-            "enum": [
-              "follow_brief",
-              "images_only",
-              "videos_only",
-              "mixed"
-            ]
+            "enum": ["follow_brief", "images_only", "videos_only", "mixed"]
           },
           "minimumImageWidth": {
             "type": "integer",
@@ -586,10 +519,7 @@
           "licenseProfile": {
             "type": "string",
             "default": "commercial_safe",
-            "enum": [
-              "commercial_safe",
-              "all_declared"
-            ],
+            "enum": ["commercial_safe", "all_declared"],
             "description": "commercial_safe remove licenças explicitamente não comerciais ou sem derivados; a validação jurídica final continua humana."
           },
           "safeSearch": {
@@ -608,22 +538,15 @@
             "maxItems": 1
           }
         },
-        "required": [
-          "selected_assets"
-        ]
+        "required": ["selected_assets"]
       }
     },
     {
       "id": "download-selected-stock-assets",
       "operator": "Código",
       "instructionUsage": "not_applicable",
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["assets", "editing"],
       "inputPorts": [
         {
           "key": "selected_assets",
@@ -636,6 +559,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "many",
+            "open": true,
             "fields": []
           }
         }
@@ -652,7 +576,44 @@
           "shape": {
             "kind": "record",
             "cardinality": "many",
+            "open": true,
             "fields": []
+          }
+        },
+        {
+          "key": "images",
+          "label": "Imagens materializadas",
+          "description": "Arquivos de imagem locais prontos para a galeria e para a entrega universal do Processo de Assets.",
+          "required": false,
+          "presentation": {
+            "renderer": "image-gallery"
+          },
+          "shape": {
+            "kind": "content",
+            "family": "image",
+            "cardinality": "many",
+            "representation": "artifact",
+            "formats": {
+              "mimeTypes": ["image/*"]
+            }
+          }
+        },
+        {
+          "key": "videos",
+          "label": "Vídeos materializados",
+          "description": "Arquivos de vídeo locais prontos para reprodução e para a entrega universal do Processo de Assets.",
+          "required": false,
+          "presentation": {
+            "renderer": "video-player"
+          },
+          "shape": {
+            "kind": "content",
+            "family": "video",
+            "cardinality": "many",
+            "representation": "artifact",
+            "formats": {
+              "mimeTypes": ["video/*"]
+            }
           }
         }
       ],
@@ -667,11 +628,7 @@
           "mode": "sequential"
         }
       },
-      "sideEffects": [
-        "external_read",
-        "external_write",
-        "local_artifact"
-      ],
+      "sideEffects": ["external_read", "external_write", "local_artifact"],
       "cost": {
         "model": "free",
         "estimateSupported": false
@@ -698,27 +655,18 @@
         "additionalProperties": false,
         "properties": {
           "assets": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 1
+            "type": "object",
+            "additionalProperties": true
           }
         },
-        "required": [
-          "assets"
-        ]
+        "required": ["assets"]
       }
     },
     {
       "id": "download-stock-image",
       "operator": "Código",
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "thumbnail",
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["thumbnail", "assets", "editing"],
       "inputPorts": [
         {
           "key": "asset",
@@ -727,6 +675,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "one",
+            "open": true,
             "fields": []
           }
         }
@@ -745,9 +694,7 @@
             "cardinality": "one",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "image/*"
-              ]
+              "mimeTypes": ["image/*"]
             }
           }
         },
@@ -761,6 +708,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "one",
+            "open": true,
             "fields": []
           }
         }
@@ -771,25 +719,14 @@
         "supportsCancellation": true,
         "maxConcurrency": 2
       },
-      "sideEffects": [
-        "external_read",
-        "external_write",
-        "local_artifact"
-      ],
+      "sideEffects": ["external_read", "external_write", "local_artifact"],
       "cost": {
         "model": "free",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Pexels",
-          "Pixabay",
-          "Unsplash",
-          "Openverse",
-          "Wikimedia Commons",
-          "NASA"
-        ]
+        "providers": ["Pexels", "Pixabay", "Unsplash", "Openverse", "Wikimedia Commons", "NASA"]
       },
       "blockConfigSchema": {
         "type": "object",
@@ -806,22 +743,14 @@
             "type": "array"
           }
         },
-        "required": [
-          "image",
-          "provenance"
-        ]
+        "required": ["image", "provenance"]
       }
     },
     {
       "id": "download-stock-video",
       "operator": "Código",
-      "blockTypes": [
-        "CRIAR"
-      ],
-      "processTypes": [
-        "assets",
-        "editing"
-      ],
+      "blockTypes": ["CRIAR"],
+      "processTypes": ["assets", "editing"],
       "inputPorts": [
         {
           "key": "asset",
@@ -830,6 +759,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "one",
+            "open": true,
             "fields": []
           }
         }
@@ -848,9 +778,7 @@
             "cardinality": "one",
             "representation": "artifact",
             "formats": {
-              "mimeTypes": [
-                "video/*"
-              ]
+              "mimeTypes": ["video/*"]
             }
           }
         },
@@ -864,6 +792,7 @@
           "shape": {
             "kind": "record",
             "cardinality": "one",
+            "open": true,
             "fields": []
           }
         }
@@ -874,24 +803,14 @@
         "supportsCancellation": true,
         "maxConcurrency": 1
       },
-      "sideEffects": [
-        "external_read",
-        "external_write",
-        "local_artifact"
-      ],
+      "sideEffects": ["external_read", "external_write", "local_artifact"],
       "cost": {
         "model": "free",
         "estimateSupported": false
       },
       "dataPolicy": {
         "sendsDataToThirdParties": true,
-        "providers": [
-          "Pexels",
-          "Pixabay",
-          "Coverr",
-          "Wikimedia Commons",
-          "NASA"
-        ]
+        "providers": ["Pexels", "Pixabay", "Coverr", "Wikimedia Commons", "NASA"]
       },
       "blockConfigSchema": {
         "type": "object",
@@ -908,10 +827,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "video",
-          "provenance"
-        ]
+        "required": ["video", "provenance"]
       }
     }
   ],

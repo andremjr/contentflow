@@ -104,11 +104,12 @@ export async function prepareReferenceCatalog(
   images,
   prepare,
   failureMessage = "A reference was not confirmed in the project; no prompt was sent.",
+  { requireName = true } = {},
 ) {
   const result = new Map();
   for (const image of images) {
     const reference = await prepare(image);
-    if (!reference?.mediaId || !reference?.name) {
+    if (!reference?.mediaId || (requireName && !reference?.name)) {
       const error = new Error(failureMessage);
       error.code = "OUTPUT_VALIDATION_FAILED";
       throw error;

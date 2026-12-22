@@ -984,7 +984,7 @@ window.FA_VARIANT = "estudio";
   NS.S2 = {
     editor: 'flow-rich-text-editor .ProseMirror[contenteditable="true"]',
     promptBox: "flow-base-prompt-box",
-    agentChip: "flow-agent-mode-toggle-chip button.agent-mode-chip",
+    agentChip: "button.agent-mode-chip, flow-agent-mode-toggle-chip button.agent-mode-chip",
     settingsTrigger: "button.settings-trigger-button",
     generateButton: "flow-generate-icon-button button",
     addMenuButton: "flow-add-menu button",
@@ -1311,11 +1311,14 @@ window.FA_VARIANT = "estudio";
   }
   function isAgentActive() {
     const b = findAgentButton();
-    return !!(b && b.getAttribute("aria-pressed") === "true");
+    return !!(
+      b &&
+      (b.getAttribute("aria-pressed") === "true" || b.classList.contains("agent-mode-chip-checked"))
+    );
   }
   async function ensureAgentOff() {
     const b = findAgentButton();
-    if (!b || b.getAttribute("aria-pressed") !== "true") return false;
+    if (!b || !isAgentActive()) return false;
     D2.clicar(b);
     const off = await D2.esperar(
       () => findAgentButton() && findAgentButton().getAttribute("aria-pressed") !== "true",
@@ -2261,7 +2264,7 @@ window.FA_VARIANT = "estudio";
     return { ok: faltando.length === 0, missing: faltando, available: [...disp.keys()] };
   }
 
-  async function anexarPeloMais(nome, mediaUuid = null, aba = null) {
+  async function anexarPeloMais(nome = null, mediaUuid = null, aba = null) {
     if (!D2.$(S2.addMenuPopover)) {
       const b = D2.$(S2.addMenuButton);
       if (!b) throw new Error("botão + não encontrado (e o painel não estava aberto)");
@@ -2278,62 +2281,85 @@ window.FA_VARIANT = "estudio";
     if (inp) {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
       inp.focus();
-      setter.call(inp, nome);
+      setter.call(inp, nome || "");
       inp.dispatchEvent(new Event("input", { bubbles: true }));
       await NS.sleep(500);
     }
-    const alvo = String(nome).trim().toLowerCase();
+    const alvo = String(nome || "")
+      .trim()
+      .toLowerCase();
 
     const textoDe = (it) => D2.rotulo(it).replace(/\s+/g, " ").trim().toLowerCase();
+    const identificadoPorMediaUuid = (it) =>
+      [it, ...it.querySelectorAll("[data-media-id], [data-mention-id], img")].some((img) => {
+        if (
+          [
+            img.getAttribute?.("data-media-id"),
+            img.getAttribute?.("data-mention-id"),
+            img.id,
+          ].includes(mediaUuid)
+        )
+          return true;
+        try {
+          const url = new URL(img.currentSrc || img.src);
+          return (
+            url.searchParams.get("name") === mediaUuid ||
+            url.pathname.split("/").includes(mediaUuid)
+          );
+        } catch {
+          return false;
+        }
+      });
+    let lastScrollTop = -1;
     const item = await D2.esperar(() => {
       const todos = D2.$$(S2.addMenuItem);
-      const exact = todos.filter((it) =>
-        [
-          textoDe(it),
-          it.getAttribute?.("title"),
-          it.getAttribute?.("aria-label"),
-          ...[...it.querySelectorAll("img, [title], [aria-label]")].flatMap((node) => [
-            node.getAttribute?.("title"),
-            node.getAttribute?.("aria-label"),
-            node.getAttribute?.("alt"),
-          ]),
-        ].some(
-          (value) =>
-            String(value || "")
-              .replace(/\s+/g, " ")
-              .trim()
-              .toLowerCase() === alvo,
-        ),
-      );
+      const exact = alvo
+        ? todos.filter((it) =>
+            [
+              textoDe(it),
+              it.getAttribute?.("title"),
+              it.getAttribute?.("aria-label"),
+              ...[...it.querySelectorAll("img, [title], [aria-label]")].flatMap((node) => [
+                node.getAttribute?.("title"),
+                node.getAttribute?.("aria-label"),
+                node.getAttribute?.("alt"),
+              ]),
+            ].some(
+              (value) =>
+                String(value || "")
+                  .replace(/\s+/g, " ")
+                  .trim()
+                  .toLowerCase() === alvo,
+            ),
+          )
+        : [];
       if (mediaUuid) {
-        const identified = todos.find((it) =>
-          [it, ...it.querySelectorAll("[data-media-id], [data-mention-id], img")].some((img) => {
-            if (
-              [
-                img.getAttribute?.("data-media-id"),
-                img.getAttribute?.("data-mention-id"),
-                img.id,
-              ].includes(mediaUuid)
-            )
-              return true;
-            try {
-              const url = new URL(img.currentSrc || img.src);
-              return (
-                url.searchParams.get("name") === mediaUuid ||
-                url.pathname.split("/").includes(mediaUuid)
-              );
-            } catch {
-              return false;
-            }
-          }),
-        );
+        const identified = todos.find(identificadoPorMediaUuid);
         if (identified) return identified;
+        if (!alvo) {
+          const scrollers = [pop, ...pop.querySelectorAll("*")]
+            .filter((element) => element.scrollHeight > element.clientHeight + 1)
+            .sort((left, right) => right.scrollHeight - left.scrollHeight);
+          const scroller = scrollers[0];
+          if (scroller && scroller.scrollTop !== lastScrollTop) {
+            lastScrollTop = scroller.scrollTop;
+            scroller.scrollTop = Math.min(
+              scroller.scrollHeight - scroller.clientHeight,
+              scroller.scrollTop + Math.max(200, Math.floor(scroller.clientHeight * 0.8)),
+            );
+            scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+          }
+        }
       }
       return exact.length === 1 ? exact[0] : null;
     }, 15000);
     if (!item) {
       await D2.fecharOverlays();
-      throw new Error('"' + nome + '" não apareceu na lista do +');
+      throw new Error(
+        nome
+          ? '"' + nome + '" não apareceu na lista do +'
+          : "a mídia " + mediaUuid + " não apareceu na lista do +",
+      );
     }
     const contar = () => D2.$$(S2.qualquerChip).length;
     const antes = contar();
@@ -2349,7 +2375,12 @@ window.FA_VARIANT = "estudio";
       }
     }
     await D2.fecharOverlays();
-    if (!ok) throw new Error('"' + nome + '" não virou chip na caixa de comando');
+    if (!ok)
+      throw new Error(
+        nome
+          ? '"' + nome + '" não virou chip na caixa de comando'
+          : "a mídia " + mediaUuid + " não virou chip na caixa de comando",
+      );
     return true;
   }
   async function searchAndSelectRef(label) {
@@ -2361,7 +2392,7 @@ window.FA_VARIANT = "estudio";
       const t = await acharTile({ workflowId, mediaUuid });
       nome = t && t.nome;
     }
-    if (!nome) throw new Error("não sei o nome da imagem pra anexar pelo +");
+    if (!nome && !mediaUuid) throw new Error("não sei a identidade da imagem pra anexar pelo +");
     return anexarPeloMais(nome, mediaUuid, S2.addMenuNavIcons.imagens);
   }
 

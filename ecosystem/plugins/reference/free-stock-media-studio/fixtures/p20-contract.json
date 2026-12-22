@@ -87,7 +87,7 @@
     }
   },
   "artifactRecord": {
-    "required": ["id", "name", "mimeType", "size", "url"],
+    "required": ["file", "file_id", "file_name", "mime_type", "file_size", "sha256"],
     "batchProvenance": [
       "brief_id",
       "start_seconds",
@@ -99,11 +99,18 @@
       "license_url"
     ],
     "sample": {
-      "id": "stock-image-0123456789abcdef",
-      "name": "stock-image-0123456789abcdef.jpg",
-      "mimeType": "image/jpeg",
-      "size": 1000,
-      "url": "artifact://stock-image-0123456789abcdef",
+      "file": {
+        "id": "stock-image-0123456789abcdef",
+        "name": "stock-image-0123456789abcdef.jpg",
+        "mimeType": "image/jpeg",
+        "size": 1000,
+        "url": "artifact://stock-image-0123456789abcdef"
+      },
+      "file_id": "stock-image-0123456789abcdef",
+      "file_name": "stock-image-0123456789abcdef.jpg",
+      "mime_type": "image/jpeg",
+      "file_size": 1000,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "brief_id": "scene-03",
       "start_seconds": 8,
       "end_seconds": 12,

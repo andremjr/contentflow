@@ -74,9 +74,10 @@ function redistributeItemIds(
 }
 
 /**
- * Concede no máximo uma unidade por vez para a lane. A mesma invocação contínua
- * pode chamar esta função repetidamente; o próximo item só fica elegível depois
- * que o anterior sair da lista de claims por um commit terminal.
+ * Concede até o limite solicitado dentro da partição exclusiva da lane. Uma
+ * invocação contínua pode manter várias unidades do mesmo perfil em voo; uma
+ * nova concessão só ocorre depois que todas as claims anteriores forem
+ * encerradas por commits terminais.
  */
 export function claimNextProfileLaneItem(input: {
   store: PluginJobStore;

@@ -184,6 +184,8 @@ import {
   canFinalizeFromDurableOrchestratedItems,
   claimOrchestratedItems,
   consolidatedOrchestratedOutputs,
+  accumulateAuxiliaryManyOutputs,
+  replaceSelectedAuxiliaryManyOutputs,
   orchestratedPartialValues,
   completeContinuousSessionClaims,
   completeCurrentOrchestratedItem,
@@ -2546,6 +2548,93 @@ async function processPluginJobClaimed(
               executePlugin: executeRegisteredPlugin,
               leaseTtlMs: BROWSER_PROFILE_LEASE_TTL_MS,
               leaseHeartbeatMs: BROWSER_PROFILE_LEASE_HEARTBEAT_MS,
+              onItemCommitted: async ({ jobId, update, storedArtifacts }) => {
+                const committedJob = pluginJobs.get(jobId);
+                const latestExecution = committedJob
+                  ? executionById(committedJob.executionId)
+                  : undefined;
+                const latestProject = latestExecution
+                  ? readPayload<Project>("projects", latestExecution.projectId)
+                  : undefined;
+                const latestBlock = latestExecution?.methodSnapshot.blocks.find(
+                  (item) => item.id === committedJob?.blockId,
+                );
+                const latestBlockExecution = latestExecution?.blocks.find(
+                  (item) => item.blockId === committedJob?.blockId,
+                );
+                if (
+                  !committedJob ||
+                  !latestExecution ||
+                  !latestProject ||
+                  !latestBlock ||
+                  !latestBlockExecution ||
+                  latestExecution.status === "cancelled" ||
+                  (latestBlockExecution.attempt ?? 1) !== committedJob.attempt
+                ) {
+                  throw new Error("A tentativa do bloco não está mais ativa.");
+                }
+
+                commitPluginJobTransition(latestProject.id, () => {
+                  const projected = pluginJobs.mutateActiveJobAtomically(jobId, (current) => {
+                    if (!current.itemOrchestration || current.attempt !== committedJob.attempt) {
+                      return undefined;
+                    }
+                    const orchestration = current.itemOrchestration;
+                    const consolidation = consolidatedOrchestratedOutputs(current);
+                    const partialValues = { ...current.partialValues };
+                    const outputKey = current.request.outputContract.find(
+                      (field) => field.portKey === orchestration.outputPort,
+                    )?.key;
+                    const combinedOutputKey = orchestration.combinedOutputPort
+                      ? current.request.outputContract.find(
+                          (field) => field.portKey === orchestration.combinedOutputPort,
+                        )?.key
+                      : undefined;
+                    if (outputKey) {
+                      partialValues[outputKey] = consolidation.outputs as RuntimeValue;
+                    }
+                    if (combinedOutputKey) {
+                      partialValues[combinedOutputKey] = consolidation.outputs
+                        .filter((item): item is string => typeof item === "string")
+                        .join(orchestration.separator ?? "\n\n");
+                    }
+                    return {
+                      job: {
+                        ...current,
+                        partialValues,
+                        partialArtifacts: mergeStoredArtifacts(
+                          current.partialArtifacts,
+                          storedArtifacts,
+                        ),
+                        progress:
+                          consolidation.requiredItems.filter((item) => item.status === "completed")
+                            .length / Math.max(1, consolidation.requiredItems.length),
+                        message: update.message ?? current.message,
+                      },
+                      value: undefined,
+                    };
+                  });
+                  if (!projected) {
+                    throw new Error("A atualização multiperfil não pôde ser projetada.");
+                  }
+                  job = projected.job;
+                  claim.job = job;
+                  latestBlockExecution.status = "in_progress";
+                  latestBlockExecution.values = structuredClone(job.partialValues);
+                  latestBlockExecution.progress = job.progress;
+                  latestBlockExecution.progressMessage = job.message;
+                  latestBlockExecution.itemProgress = itemProgressForJob(job);
+                  latestBlockExecution.profileLaneProgress = profileLaneProgressForJob(job);
+                  latestBlockExecution.items = blockExecutionItemsForJob(
+                    job,
+                    latestBlockExecution.items,
+                  );
+                  latestExecution.status = "running";
+                  latestExecution.error = undefined;
+                  recordBlockDeliveries(latestExecution, latestBlock, job.partialValues, "partial");
+                  persistPluginExecution(latestExecution, latestProject);
+                });
+              },
             },
           }),
         )
@@ -3173,7 +3262,19 @@ async function processPluginJobClaimed(
       const accumulatedItems = consolidation.requiredItems.length
         ? consolidation.outputs
         : ([...(itemOrchestration.accumulatedItems ?? []), ...incomingItems] as RuntimeValue[]);
-      const accumulated = { ...job.partialValues, ...mappedValues };
+      const accumulated =
+        !parallelExecution &&
+        !continuousInvocationId &&
+        !finalizesFromDurableItems &&
+        blockExecution?.itemRetryScope !== "selected"
+          ? accumulateAuxiliaryManyOutputs(
+              job.partialValues,
+              mappedValues,
+              job.request.outputContract,
+              outputKey,
+              combinedOutputKey,
+            )
+          : { ...job.partialValues, ...mappedValues };
       if (outputKey) accumulated[outputKey] = accumulatedItems as RuntimeValue;
       if (combinedOutputKey) {
         accumulated[combinedOutputKey] = accumulatedItems
@@ -3219,6 +3320,19 @@ async function processPluginJobClaimed(
         });
       }
       Object.assign(values, accumulated);
+      if (job.retryScope === "selected" && blockExecution) {
+        Object.assign(
+          values,
+          replaceSelectedAuxiliaryManyOutputs(
+            blockExecution.values,
+            mappedValues,
+            job.request.outputContract,
+            itemOrchestration.currentIndex,
+            itemOrchestration.items.length,
+            outputKey,
+          ),
+        );
+      }
       job = { ...completedItemJob, itemOrchestration: nextItemOrchestration };
       claim.job = job;
     }
@@ -3456,27 +3570,39 @@ async function processPluginJob(
 
 let activePluginWorkers = 0;
 const activePluginConcurrencySlots = new Map<string, number>();
+let pluginSchedulerPassActive = false;
 async function processDuePluginJobs() {
-  if (!userDataUpgrade.backgroundAllowed()) return;
-  while (activePluginWorkers < 4) {
-    const claim = userDataUpgrade.claimCompatibleJob(pluginJobs);
-    if (!claim) break;
-    const slot = pluginConcurrencySlot(getRegisteredPlugin(claim.job.pluginId), claim.job);
-    const activeInSlot = activePluginConcurrencySlots.get(slot.key) ?? 0;
-    if (activeInSlot >= slot.limit) {
-      pluginJobs.defer(claim, new Date(Date.now() + 250));
-      continue;
+  if (!userDataUpgrade.backgroundAllowed() || pluginSchedulerPassActive) return;
+  pluginSchedulerPassActive = true;
+  try {
+    // A busy profile can make a deferred job eligible again during this same
+    // scan. Bound each pass and yield so HTTP requests keep progressing.
+    let claimsThisPass = 0;
+    while (activePluginWorkers < 4 && claimsThisPass < 16) {
+      const claim = userDataUpgrade.claimCompatibleJob(pluginJobs);
+      if (!claim) break;
+      claimsThisPass += 1;
+      const slot = pluginConcurrencySlot(getRegisteredPlugin(claim.job.pluginId), claim.job);
+      const activeInSlot = activePluginConcurrencySlots.get(slot.key) ?? 0;
+      if (activeInSlot >= slot.limit) {
+        pluginJobs.defer(claim, new Date(Date.now() + 250));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        continue;
+      }
+      activePluginWorkers += 1;
+      activePluginConcurrencySlots.set(slot.key, activeInSlot + 1);
+      void processPluginJob(claim.job.id, {}, claim)
+        .catch((error) => console.error("Falha no worker de plugin:", error))
+        .finally(() => {
+          activePluginWorkers -= 1;
+          const remaining = (activePluginConcurrencySlots.get(slot.key) ?? 1) - 1;
+          if (remaining > 0) activePluginConcurrencySlots.set(slot.key, remaining);
+          else activePluginConcurrencySlots.delete(slot.key);
+        });
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
-    activePluginWorkers += 1;
-    activePluginConcurrencySlots.set(slot.key, activeInSlot + 1);
-    void processPluginJob(claim.job.id, {}, claim)
-      .catch((error) => console.error("Falha no worker de plugin:", error))
-      .finally(() => {
-        activePluginWorkers -= 1;
-        const remaining = (activePluginConcurrencySlots.get(slot.key) ?? 1) - 1;
-        if (remaining > 0) activePluginConcurrencySlots.set(slot.key, remaining);
-        else activePluginConcurrencySlots.delete(slot.key);
-      });
+  } finally {
+    pluginSchedulerPassActive = false;
   }
 }
 
@@ -4255,7 +4381,7 @@ async function executePluginProfileAction(
       previousBlockOutputs: [],
     },
   };
-  const timeoutMs = action === "prepare" ? undefined : 30_000;
+  const timeoutMs = action === "prepare" ? undefined : 90_000;
   return executeRegisteredPlugin(plugin, pluginRequest, timeoutMs, pluginSecrets, {
     workspaceDirectory: executionWorkspaceForPlugin(plugin),
     profileDirectory: profileDirectory ?? executionProfileForPluginRequest(plugin, pluginRequest),
